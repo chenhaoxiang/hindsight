@@ -7,9 +7,7 @@
   "mcpServers": {
     "hindsight": {
       "command": "node",
-      "args": [
-        "${PLUGIN_ROOT}/dist/mcp-server.js"
-      ],
+      "args": ["${PLUGIN_ROOT}/dist/mcp-server.js"],
       "env": {
         "HINDSIGHT_MCP_HARNESS": "dcode"
       }
