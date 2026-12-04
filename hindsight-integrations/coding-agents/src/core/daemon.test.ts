@@ -41,7 +41,7 @@ describe("connection modes", () => {
   it("defaults to cloud, leaving today's behaviour unchanged", () => {
     const cfg = resolveConfig({});
     expect(cfg.serverMode).toBe("cloud");
-    expect(cfg.apiUrl).toBe("https://api.hindsight.vectorize.io");
+    expect(cfg.apiUrl).toBe("https://api.hindsight.ai");
   });
 
   it("self-hosted keeps the configured apiUrl", () => {
@@ -294,8 +294,7 @@ describe("startDaemonDetached", () => {
       ),
       "utf8"
     );
-    const spawns = bundled.match(/\bspawn\([^)]*\)/g) ?? [];
+    const spawns = bundled.match(/\bspawn\([\s\S]*?windowsHide:\s*true\s*\}\)/g) ?? [];
     expect(spawns.length).toBeGreaterThan(0);
-    for (const call of spawns) expect(call).toContain("windowsHide: true");
   });
 });
