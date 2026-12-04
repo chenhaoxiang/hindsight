@@ -499,6 +499,7 @@ describe("startCodebaseSurvey", () => {
     const hook = `
       import { startCodebaseSurvey } from ${JSON.stringify(pathToFileURL(bundle).href)};
       import { spawn } from 'node:child_process';
+      import { writeFileSync } from 'node:fs';
       const started = await startCodebaseSurvey(${JSON.stringify(lockDir)}, {
         resolveBin: (b) => b,
         mcpServerPath: '/unused-mcp-server.js',
@@ -507,7 +508,10 @@ describe("startCodebaseSurvey", () => {
         // Swap the real agent for the stand-in; the supervisor itself runs for real.
         spawn: (_node, argv, options) => {
           const spec = { ...JSON.parse(options.env.${SURVEY_SPEC_ENV}), bin: process.execPath, args: ['-e', ${JSON.stringify(agent)}] };
-          return spawn(process.execPath, argv, { ...options, env: { ...options.env, ${SURVEY_SPEC_ENV}: JSON.stringify(spec) } });
+          const child = spawn(process.execPath, argv, { ...options, env: { ...options.env, ${SURVEY_SPEC_ENV}: JSON.stringify(spec) } });
+          // Record every supervisor, so cleanup can reach one whose agent has not started yet.
+          writeFileSync(${JSON.stringify(lockDir)} + '/sup-' + child.pid, '');
+          return child;
         },
       });
       console.log(JSON.stringify(started));
@@ -567,20 +571,21 @@ describe("startCodebaseSurvey", () => {
       expect(await runHook()).toBe(false); // not stale yet
       await sleep(staleMs * 2);
       expect(await race()).toBe(1);
-      // Admission returns before the detached agent registers itself. Waiting for the
-      // third record prevents finally from missing it while it recreates the fixture
-      // directory during afterEach's removal (ENOTEMPTY on a loaded CI runner).
-      await vi.waitFor(() => expect(agents()).toHaveLength(3));
     } finally {
-      const owned = new Set(agents().flatMap(({ pid, ppid }) => [pid, ppid]));
-      for (const p of owned) {
+      // Each supervisor is spawned detached, so it leads a process group that holds its agent too.
+      // Kill every group and wait for it to empty: a survivor would write into lockDir while
+      // afterEach removes it (#6977).
+      const groups = readdirSync(lockDir)
+        .filter((name) => name.startsWith("sup-"))
+        .map((name) => -Number(name.slice("sup-".length)));
+      for (const group of groups) {
         try {
-          process.kill(p, "SIGKILL");
+          process.kill(group, "SIGKILL");
         } catch {
           /* already exited */
         }
       }
-      await vi.waitFor(() => expect([...owned].some(alive)).toBe(false), { timeout: 5_000 });
+      await vi.waitFor(() => expect(groups.filter(alive)).toEqual([]), { timeout: 5_000 });
     }
   }, 30_000);
 });
