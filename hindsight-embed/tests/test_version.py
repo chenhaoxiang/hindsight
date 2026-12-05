@@ -1,7 +1,7 @@
 """The embed package identity must match its distribution metadata."""
 
-from pathlib import Path
 import tomllib
+from pathlib import Path
 
 from hindsight_embed import __version__
 

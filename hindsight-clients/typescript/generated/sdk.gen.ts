@@ -227,6 +227,9 @@ import type {
   GetPageTreeResponses,
   GetReadinessData,
   GetReadinessResponses,
+  GetStatsSummaryData,
+  GetStatsSummaryErrors,
+  GetStatsSummaryResponses,
   GetVersionData,
   GetVersionResponses,
   HealthEndpointHealthGetData,
@@ -583,6 +586,33 @@ export const listKnowledgeDocuments = <ThrowOnError extends boolean = false>(
   >({ url: "/v1/default/knowledge-banks/{bank_id}/documents", ...options });
 
 /**
+ * Download a document's original file
+ */
+export const getKnowledgeDocumentFile = <ThrowOnError extends boolean = false>(
+  options: Options<GetKnowledgeDocumentFileData, ThrowOnError>
+) =>
+  (options.client ?? client).get<
+    GetKnowledgeDocumentFileResponses,
+    GetKnowledgeDocumentFileErrors,
+    ThrowOnError
+  >({ url: "/v1/default/knowledge-banks/{bank_id}/documents/{document_id}/file", ...options });
+
+/**
+ * Stream a passage's media (page image, image, audio or video window)
+ */
+export const getKnowledgePassageMedia = <ThrowOnError extends boolean = false>(
+  options: Options<GetKnowledgePassageMediaData, ThrowOnError>
+) =>
+  (options.client ?? client).get<
+    GetKnowledgePassageMediaResponses,
+    GetKnowledgePassageMediaErrors,
+    ThrowOnError
+  >({
+    url: "/v1/default/knowledge-banks/{bank_id}/documents/{document_id}/passages/{index}/media",
+    ...options,
+  });
+
+/**
  * Delete a document
  */
 export const deleteKnowledgeDocument = <ThrowOnError extends boolean = false>(
@@ -677,33 +707,6 @@ export const listKnowledgeBankTags = <ThrowOnError extends boolean = false>(
     ListKnowledgeBankTagsErrors,
     ThrowOnError
   >({ url: "/v1/default/knowledge-banks/{bank_id}/tags", ...options });
-
-/**
- * Download a document's original file
- */
-export const getKnowledgeDocumentFile = <ThrowOnError extends boolean = false>(
-  options: Options<GetKnowledgeDocumentFileData, ThrowOnError>
-) =>
-  (options.client ?? client).get<
-    GetKnowledgeDocumentFileResponses,
-    GetKnowledgeDocumentFileErrors,
-    ThrowOnError
-  >({ url: "/v1/default/knowledge-banks/{bank_id}/documents/{document_id}/file", ...options });
-
-/**
- * Stream a passage's media (page image, image, audio or video window)
- */
-export const getKnowledgePassageMedia = <ThrowOnError extends boolean = false>(
-  options: Options<GetKnowledgePassageMediaData, ThrowOnError>
-) =>
-  (options.client ?? client).get<
-    GetKnowledgePassageMediaResponses,
-    GetKnowledgePassageMediaErrors,
-    ThrowOnError
-  >({
-    url: "/v1/default/knowledge-banks/{bank_id}/documents/{document_id}/passages/{index}/media",
-    ...options,
-  });
 
 /**
  * Search passages by meaning: a text, image or video query, alone or combined
@@ -997,6 +1000,19 @@ export const getMemoriesTimeseries = <ThrowOnError extends boolean = false>(
     GetMemoriesTimeseriesErrors,
     ThrowOnError
   >({ url: "/v1/default/banks/{bank_id}/stats/memories-timeseries", ...options });
+
+/**
+ * Memories over a window, summed up
+ *
+ * Aggregates of a bank's memories and documents between two dates, computed in the database: counts per UTC hour by fact type, documents and their coding agents, the most mentioned entities, the strongest observation and the first memory. No memory list crosses the wire. Every answer but the hours is optional: null when the memory store can't give it within bounded work.
+ */
+export const getStatsSummary = <ThrowOnError extends boolean = false>(
+  options: Options<GetStatsSummaryData, ThrowOnError>
+) =>
+  (options.client ?? client).get<GetStatsSummaryResponses, GetStatsSummaryErrors, ThrowOnError>({
+    url: "/v1/default/banks/{bank_id}/stats/summary",
+    ...options,
+  });
 
 /**
  * List entities

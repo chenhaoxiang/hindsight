@@ -225,4 +225,5 @@ def test_low_shared_budget_keeps_type_safe_retry_floor(monkeypatch):
     )
     client = decision_engine("reflect")
     assert client is not None
-    assert client.question_tokens == DecisionModel.MAX_QUESTION_TOKENS
+    assert client.max_request_tokens is None
+    assert client.question_tokens > DecisionModel.MAX_QUESTION_TOKENS

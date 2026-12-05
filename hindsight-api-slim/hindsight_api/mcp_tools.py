@@ -861,17 +861,18 @@ def register_mcp_tools(
 
 
 class BankServerInstructionsMiddleware(Middleware):
-    """Send the bank's ``mcp_server_instructions`` as the initialize response's instructions.
+    """Send the bank's ``mcp_server_instructions`` in the handshake response.
 
-    The MCP SDK builds a session's initialization options, instructions included,
-    when the session starts, and the initialize response is sent from them before
-    any middleware sees it. So the bank's text is written onto the session's options
-    here, before the handler runs. ``_init_options`` is private to the SDK's
-    ``ServerSession``; ``test_mcp_server_instructions.py`` drives a real initialize
-    so an SDK change that moves it fails there rather than silently sending nothing.
+    MCP SDK 2.x (FastMCP 4.x) sends whatever the middleware returns, for both
+    handshakes: ``initialize`` and the newer ``server/discover``. So the bank's text
+    is written onto the returned result.
 
-    The options are copied, not mutated: they may be shared, and one bank's text must
-    never reach another bank's session.
+    MCP SDK 1.x (FastMCP 3.x) sends the initialize response from the session's
+    options before the middleware gets the result back, so there the text is also
+    written onto a copy of those options (``_init_options``, private to the SDK).
+    Copied, not mutated: they may be shared, and one bank's text must never reach
+    another bank's session. ``test_mcp_server_instructions.py`` drives a real
+    handshake so an SDK change that breaks either path fails there.
     """
 
     def __init__(self, memory: MemoryEngine, config: MCPToolsConfig) -> None:
@@ -888,7 +889,20 @@ class BankServerInstructionsMiddleware(Middleware):
         options = getattr(session, "_init_options", None)
         if instructions and options is not None:
             session._init_options = options.model_copy(update={"instructions": instructions})
-        return await call_next(context)
+        result = await call_next(context)
+        if instructions and result is not None:
+            result = result.model_copy(update={"instructions": instructions})
+        return result
+
+    async def on_discover(self, context: MiddlewareContext[Any], call_next: CallNext[Any, Any]) -> Any:
+        # SDK 2.x only. The result may be a model or its serialized dict.
+        result = await call_next(context)
+        instructions = await self._bank_instructions()
+        if not instructions:
+            return result
+        if isinstance(result, dict):
+            return {**result, "instructions": instructions}
+        return result.model_copy(update={"instructions": instructions})
 
     async def _bank_instructions(self) -> str | None:
         bank_id = self._config.bank_id_resolver()
@@ -5004,6 +5018,7 @@ def _register_search_knowledge_bank(mcp: FastMCP, memory: MemoryEngine, config: 
         tag_groups: list[dict] | None,
         document_ids: list[str] | None,
         media_types: list[_KnowledgeMediaType] | None,
+        enable_reranking: bool | None,
     ) -> Any:
         filters = SearchFilters(
             tags=tags,
@@ -5016,7 +5031,12 @@ def _register_search_knowledge_bank(mcp: FastMCP, memory: MemoryEngine, config: 
             _knowledge_service(memory).search(
                 target_bank,
                 SearchRequest(
-                    query=query, query_image=None, filters=filters, max_tokens=max_tokens, budget=budget.value
+                    query=query,
+                    query_image=None,
+                    filters=filters,
+                    max_tokens=max_tokens,
+                    budget=budget.value,
+                    enable_reranking=enable_reranking,
                 ),
                 _get_request_context(config),
                 None,
@@ -5036,6 +5056,7 @@ def _register_search_knowledge_bank(mcp: FastMCP, memory: MemoryEngine, config: 
             tag_groups: list[dict] | None = None,
             document_ids: list[str] | None = None,
             media_types: list[_KnowledgeMediaType] | None = None,
+            enable_reranking: bool | None = None,
             bank_id: str | None = None,
         ) -> str:
             """
@@ -5052,6 +5073,8 @@ def _register_search_knowledge_bank(mcp: FastMCP, memory: MemoryEngine, config: 
                     or {"and": [...]}, {"or": [...]}, {"not": {...}}.
                 document_ids: Only these documents.
                 media_types: Only passages of these media types: document, image, audio, video, text.
+                enable_reranking: true reranks the best hits when the server has a knowledge reranker; false
+                    keeps the search's own order. Unset follows the server's default.
                 bank_id: Optional knowledge bank (defaults to the session bank).
             """
             return await _run_tool(
@@ -5061,7 +5084,16 @@ def _register_search_knowledge_bank(mcp: FastMCP, memory: MemoryEngine, config: 
                 action="searching knowledge bank",
                 knowledge=True,
                 run=lambda target_bank: _run(
-                    target_bank, query, max_tokens, budget, tags, tags_match, tag_groups, document_ids, media_types
+                    target_bank,
+                    query,
+                    max_tokens,
+                    budget,
+                    tags,
+                    tags_match,
+                    tag_groups,
+                    document_ids,
+                    media_types,
+                    enable_reranking,
                 ),
                 error_extra={"results": []},
                 value_error="rejection",
@@ -5079,6 +5111,7 @@ def _register_search_knowledge_bank(mcp: FastMCP, memory: MemoryEngine, config: 
             tag_groups: list[dict] | None = None,
             document_ids: list[str] | None = None,
             media_types: list[_KnowledgeMediaType] | None = None,
+            enable_reranking: bool | None = None,
         ) -> dict:
             """
             Search this knowledge bank's documents by meaning. Returns the best passages first, each
@@ -5094,6 +5127,8 @@ def _register_search_knowledge_bank(mcp: FastMCP, memory: MemoryEngine, config: 
                     or {"and": [...]}, {"or": [...]}, {"not": {...}}.
                 document_ids: Only these documents.
                 media_types: Only passages of these media types: document, image, audio, video, text.
+                enable_reranking: true reranks the best hits when the server has a knowledge reranker; false
+                    keeps the search's own order. Unset follows the server's default.
             """
             return await _run_tool(
                 config,
@@ -5102,7 +5137,16 @@ def _register_search_knowledge_bank(mcp: FastMCP, memory: MemoryEngine, config: 
                 action="searching knowledge bank",
                 knowledge=True,
                 run=lambda target_bank: _run(
-                    target_bank, query, max_tokens, budget, tags, tags_match, tag_groups, document_ids, media_types
+                    target_bank,
+                    query,
+                    max_tokens,
+                    budget,
+                    tags,
+                    tags_match,
+                    tag_groups,
+                    document_ids,
+                    media_types,
+                    enable_reranking,
                 ),
                 error_extra={"results": []},
                 value_error="rejection",

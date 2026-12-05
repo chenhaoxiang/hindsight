@@ -178,19 +178,21 @@ are separately identifiable. A rejected or interrupted validation is retained as
 
 Current stable update candidate (source/PR acceptance only, not installation):
 
-- API `1.3.0-fork.1` / Python `1.3.0+fork.1`: exact upstream `v1.3.0`,
-  `937886199e0e3443f41f4d8180a16b12cc95c547`, plus
+- API `1.3.1-fork.1` / Python `1.3.1+fork.1`: exact upstream `v1.3.1`,
+  `931ace5ed911be6e988ed388f115823eb25109f6`, plus
+  [.github/patches/api-1.3.1-fork.1.patch](patches/api-1.3.1-fork.1.patch).
+  Upstream `v1.3.1` absorbed the fair-consolidation round top-up with round-robin
+  filling across groups (`#7164`). The overlay therefore drops our redundant
+  `_fair_group_slice` patch while keeping the `decision_engine` retry floor, Cohere
+  tokenizer input budgeting, stable-chunk retain path, reflect transport-budget abort,
+  and consolidation invalid-remote-request propagation. The maintenance API production
+  tree equals this export plus overlay. The full official wrapper is `1.3.1` with a
+  `==1.3.1` dependency, satisfied by the local `1.3.1+fork.1` version.
+- Previous API candidate, preserved for reproduction: `1.3.0-fork.1` / Python
+  `1.3.0+fork.1`, exact upstream `v1.3.0`
+  (`937886199e0e3443f41f4d8180a16b12cc95c547`) plus
   [.github/patches/api-1.3.0-fork.1.patch](patches/api-1.3.0-fork.1.patch).
-  Upstream v1.3.0 replaced the deprecated `TypeSafeCrossEncoder` with the shared
-  `DecisionModel` and absorbed the delta stage deadline, transient retry verdict and
-  invalid-request classification. The overlay therefore drops those now-redundant
-  implementations, keeps the fork's retry floor at the `decision_engine` wiring,
-  Cohere tokenizer input budgeting and the stable-chunk retain path, and retains the
-  fork's immediate abort in the reflect loop when the provider transport budget is
-  already exhausted. The maintenance API production tree equals this export plus
-  overlay. The full official wrapper is `1.3.0` with a `==1.3.0` dependency, satisfied
-  by the local `1.3.0+fork.1` version.
-- Previous API candidate, preserved for reproduction: `1.2.3-fork.1` / Python
+- Earlier API candidate, preserved for reproduction: `1.2.3-fork.1` / Python
   `1.2.3+fork.1`, exact upstream `v1.2.3`
   (`bd230e8bb40e768bf69f266f1dd3c9ae03e22fe3`) plus
   [.github/patches/api-1.2.3-fork.1.patch](patches/api-1.2.3-fork.1.patch).
@@ -253,19 +255,28 @@ adds these PostgreSQL knowledge-bank revisions in order:
    and drops the now-unused document language column.
 3. `kbtok1a2b3c4`: adds `kb_documents.content_tokens` for knowledge-bank metering.
 
-Upstream `v1.3.0` adds no Alembic revision compared with `v1.2.3` (both trees carry the
-same 122 revision files); the fork overlay adds no schema revision either. API startup
-normally applies upstream migrations:
+Upstream `v1.3.0` added no Alembic revision compared with `v1.2.3` (122 revision files).
+Upstream `v1.3.1` adds three PostgreSQL revisions (125 revision files total); the fork
+overlay adds no schema revision:
+
+1. `b7e4c1a9d2f6`: marks knowledge-bank ingest parent operations.
+2. `c0a5f7e2d913`: cancels payloadless pending consolidation operations.
+3. `d4f8b2e6a1c9`: adds nullable `consolidation_outage_failures` and
+   `consolidation_outage_at` columns to `memory_units` and `invalidated_memory_units`.
+
+API startup normally applies upstream migrations:
 installation therefore requires the normal backup/migration/rollback planning rather than
-calling this source change schema-free. The 1.2.3-fork.1 installation was performed only
-against the already backed-up local store; deterministic tests migrate disposable stores.
-Do not blindly downgrade a store after these revisions or undo its schema to reuse an older
-executable. A runtime/data rollback is a separate verified operation.
+calling this source change schema-free. The 1.2.3-fork.1 and 1.3.0-fork.1 installations
+were performed only against already backed-up local stores; deterministic tests migrate
+disposable stores. Do not blindly downgrade a store after these revisions or undo its
+schema to reuse an older executable. A runtime/data rollback is a separate verified
+operation.
 
 Preserve all previous overlays and Releases byte-for-byte:
 
-- API `1.2.3-fork.1` overlay and its Release remain the previous pinned component;
-  do not rewrite them during the 1.3.0 synchronization.
+- API `1.3.0-fork.1` overlay and its Release remain the previous pinned component;
+  do not rewrite them during the 1.3.1 synchronization.
+- API `1.2.3-fork.1` overlay and its Release remain preserved for reproduction.
 - Historical API: upstream `v1.2.0` commit `34a138684a899b6ec34175f7a2b633860466d289`,
   plus [.github/patches/api-1.2.0-fork.3.patch](patches/api-1.2.0-fork.3.patch)
   for the incremental-retain candidate. Preserve the previously released
