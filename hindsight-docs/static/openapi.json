@@ -10,7 +10,7 @@
       "name": "Apache 2.0",
       "url": "https://www.apache.org/licenses/LICENSE-2.0.html"
     },
-    "version": "1.3.0-fork.1"
+    "version": "1.3.1-fork.1"
   },
   "paths": {
     "/v1/default/knowledge-banks": {
@@ -853,6 +853,135 @@
         }
       }
     },
+    "/v1/default/knowledge-banks/{bank_id}/documents/{document_id}/file": {
+      "get": {
+        "tags": [
+          "Knowledge Banks"
+        ],
+        "summary": "Download a document's original file",
+        "operationId": "get_knowledge_document_file",
+        "parameters": [
+          {
+            "name": "bank_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Bank Id"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Document Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/default/knowledge-banks/{bank_id}/documents/{document_id}/passages/{index}/media": {
+      "get": {
+        "tags": [
+          "Knowledge Banks"
+        ],
+        "summary": "Stream a passage's media (page image, image, audio or video window)",
+        "operationId": "get_knowledge_passage_media",
+        "parameters": [
+          {
+            "name": "bank_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Bank Id"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Document Id"
+            }
+          },
+          {
+            "name": "index",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Index"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/default/knowledge-banks/{bank_id}/documents/{document_id}": {
       "get": {
         "tags": [
@@ -1479,135 +1608,6 @@
                 }
               }
             }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/default/knowledge-banks/{bank_id}/documents/{document_id}/file": {
-      "get": {
-        "tags": [
-          "Knowledge Banks"
-        ],
-        "summary": "Download a document's original file",
-        "operationId": "get_knowledge_document_file",
-        "parameters": [
-          {
-            "name": "bank_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Bank Id"
-            }
-          },
-          {
-            "name": "document_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Document Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/default/knowledge-banks/{bank_id}/documents/{document_id}/passages/{index}/media": {
-      "get": {
-        "tags": [
-          "Knowledge Banks"
-        ],
-        "summary": "Stream a passage's media (page image, image, audio or video window)",
-        "operationId": "get_knowledge_passage_media",
-        "parameters": [
-          {
-            "name": "bank_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Bank Id"
-            }
-          },
-          {
-            "name": "document_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Document Id"
-            }
-          },
-          {
-            "name": "index",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Index"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -2439,7 +2439,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryUnitResponse"
+                }
               }
             }
           },
@@ -2513,7 +2515,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryUnitResponse"
+                }
               }
             }
           },
@@ -3025,6 +3029,92 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MemoriesTimeseriesResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The bank does not exist."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/default/banks/{bank_id}/stats/summary": {
+      "get": {
+        "tags": [
+          "Banks"
+        ],
+        "summary": "Memories over a window, summed up",
+        "description": "Aggregates of a bank's memories and documents between two dates, computed in the database: counts per UTC hour by fact type, documents and their coding agents, the most mentioned entities, the strongest observation and the first memory. No memory list crosses the wire. Every answer but the hours is optional: null when the memory store can't give it within bounded work.",
+        "operationId": "get_stats_summary",
+        "parameters": [
+          {
+            "name": "bank_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Bank Id"
+            }
+          },
+          {
+            "name": "start_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "ISO-8601, inclusive.",
+              "title": "Start Date"
+            },
+            "description": "ISO-8601, inclusive."
+          },
+          {
+            "name": "end_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "ISO-8601, exclusive.",
+              "title": "End Date"
+            },
+            "description": "ISO-8601, exclusive."
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatsSummaryResponse"
                 }
               }
             }
@@ -3713,16 +3803,17 @@
             "required": false,
             "schema": {
               "enum": [
+                "basic",
                 "metadata",
                 "content",
                 "full"
               ],
               "type": "string",
-              "description": "Detail level: 'metadata' (names/tags/staleness \u2014 the default), 'content' (adds content/config), 'full' (includes reflect_response). Content is opt-in: it is returned only when explicitly requested.",
+              "description": "Detail level: 'basic' (names/tags, no staleness \u2014 skips a scan of each model's memories), 'metadata' (names/tags/staleness \u2014 the default), 'content' (adds content/config), 'full' (includes reflect_response). Content is opt-in: it is returned only when explicitly requested.",
               "default": "metadata",
               "title": "Detail"
             },
-            "description": "Detail level: 'metadata' (names/tags/staleness \u2014 the default), 'content' (adds content/config), 'full' (includes reflect_response). Content is opt-in: it is returned only when explicitly requested."
+            "description": "Detail level: 'basic' (names/tags, no staleness \u2014 skips a scan of each model's memories), 'metadata' (names/tags/staleness \u2014 the default), 'content' (adds content/config), 'full' (includes reflect_response). Content is opt-in: it is returned only when explicitly requested."
           },
           {
             "name": "limit",
@@ -3918,16 +4009,17 @@
             "required": false,
             "schema": {
               "enum": [
+                "basic",
                 "metadata",
                 "content",
                 "full"
               ],
               "type": "string",
-              "description": "Detail level: 'metadata' (names/tags only), 'content' (adds content/config), 'full' (includes reflect_response)",
+              "description": "Detail level: 'basic'/'metadata' (names/tags only), 'content' (adds content/config), 'full' (includes reflect_response and is_stale)",
               "default": "full",
               "title": "Detail"
             },
-            "description": "Detail level: 'metadata' (names/tags only), 'content' (adds content/config), 'full' (includes reflect_response)"
+            "description": "Detail level: 'basic'/'metadata' (names/tags only), 'content' (adds content/config), 'full' (includes reflect_response and is_stale)"
           },
           {
             "name": "authorization",
@@ -4417,6 +4509,22 @@
             }
           },
           {
+            "name": "detail",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "basic",
+                "metadata"
+              ],
+              "type": "string",
+              "title": "Page Tree Detail",
+              "description": "Detail level: 'basic' (no staleness \u2014 skips a scan of each page's memories), 'metadata' (adds is_stale \u2014 the default).",
+              "default": "metadata"
+            },
+            "description": "Detail level: 'basic' (no staleness \u2014 skips a scan of each page's memories), 'metadata' (adds is_stale \u2014 the default)."
+          },
+          {
             "name": "tags",
             "in": "query",
             "required": false,
@@ -4535,6 +4643,22 @@
               "type": "string",
               "title": "Bank Id"
             }
+          },
+          {
+            "name": "detail",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "basic",
+                "metadata"
+              ],
+              "type": "string",
+              "title": "Page Tree Detail",
+              "description": "Detail level: 'basic' (no staleness \u2014 skips a scan of each page's memories), 'metadata' (adds is_stale \u2014 the default).",
+              "default": "metadata"
+            },
+            "description": "Detail level: 'basic' (no staleness \u2014 skips a scan of each page's memories), 'metadata' (adds is_stale \u2014 the default)."
           },
           {
             "name": "tags",
@@ -10735,6 +10859,42 @@
             "description": "Filter to the operation run(s) that produced or consumed a given memory_unit"
           },
           {
+            "name": "operation_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter to calls made by a background operation (and, for a batch, its sub-batches). Calls traced before operation stamping existed carry no operation id.",
+              "title": "Operation Id"
+            },
+            "description": "Filter to calls made by a background operation (and, for a batch, its sub-batches). Calls traced before operation stamping existed carry no operation id."
+          },
+          {
+            "name": "otel_trace_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter to calls made inside a distributed (OpenTelemetry) trace, by its 32-character hex trace id, e.g. the trace id of a W3C traceparent the request carried. Recorded on calls made while a valid trace context was active, sampled or not.",
+              "title": "Otel Trace Id"
+            },
+            "description": "Filter to calls made inside a distributed (OpenTelemetry) trace, by its 32-character hex trace id, e.g. the trace id of a W3C traceparent the request carried. Recorded on calls made while a valid trace context was active, sampled or not."
+          },
+          {
             "name": "group",
             "in": "query",
             "required": false,
@@ -14977,7 +15137,7 @@
               }
             ],
             "title": "Agent Name",
-            "description": "Deprecated: describe the speaker in `context` instead. Narrator override (memory owner) primed in the prompt; still honored for backwards compatibility.",
+            "description": "Deprecated and ignored: real retain never primes a narrator, so neither does the dry run. Describe the speaker in `context` instead. Still accepted so old callers don't fail.",
             "deprecated": true
           },
           "strategy": {
@@ -18036,6 +18196,28 @@
           "tokens": {
             "type": "integer",
             "title": "Tokens"
+          },
+          "errors": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Errors"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
           }
         },
         "type": "object",
@@ -18044,7 +18226,7 @@
           "tokens"
         ],
         "title": "LLMRequestSeriesSums",
-        "description": "Calls and tokens (total + reasoning) of one model or operation within a time bucket."
+        "description": "Calls, tokens (total + reasoning), failed calls and time in calls of one model or operation within a time bucket."
       },
       "LLMRequestStatsBucket": {
         "properties": {
@@ -18065,6 +18247,17 @@
           },
           "tokens": {
             "$ref": "#/components/schemas/LLMRequestTokenSums"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
           },
           "series": {
             "anyOf": [
@@ -19447,6 +19640,359 @@
         ],
         "title": "MemoryUnitListItem",
         "description": "One row of the memory-unit listing.\n\nExtra keys are allowed and passed through: the rows used to be an open object, and\ntyping them must not drop a field an older or newer server also returns."
+      },
+      "MemoryUnitResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "Memory unit ID"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "The fact text",
+            "default": ""
+          },
+          "context": {
+            "type": "string",
+            "title": "Context",
+            "description": "Context the memory was captured in",
+            "default": ""
+          },
+          "date": {
+            "type": "string",
+            "title": "Date",
+            "description": "Event date (ISO 8601), empty when unknown",
+            "default": ""
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type",
+            "description": "Fact type: world, experience or observation"
+          },
+          "mentioned_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mentioned At",
+            "description": "When the memory was mentioned (ISO 8601)"
+          },
+          "occurred_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred Start",
+            "description": "Start of the event interval (ISO 8601)"
+          },
+          "occurred_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred End",
+            "description": "End of the event interval (ISO 8601)"
+          },
+          "entities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Entities",
+            "description": "Canonical names of the entities the memory mentions",
+            "default": []
+          },
+          "document_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id",
+            "description": "Source document ID"
+          },
+          "chunk_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Id",
+            "description": "Source chunk ID"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags",
+            "description": "Tags on this memory unit",
+            "default": []
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata",
+            "description": "Arbitrary metadata stored with the memory",
+            "default": {}
+          },
+          "observation_scopes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observation Scopes",
+            "description": "Observation scopes the memory was retained with"
+          },
+          "state": {
+            "$ref": "#/components/schemas/MemoryUnitState",
+            "description": "Curation state: 'valid' or 'invalidated'",
+            "default": "valid"
+          },
+          "invalidation_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invalidation Reason",
+            "description": "Why the fact was invalidated, if it was"
+          },
+          "invalidated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invalidated At",
+            "description": "When the fact was invalidated (ISO 8601)"
+          },
+          "edited_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edited At",
+            "description": "When the fact was last edited by hand (ISO 8601)"
+          },
+          "consolidated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consolidated At",
+            "description": "When consolidation last succeeded (ISO 8601)"
+          },
+          "consolidation_failed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consolidation Failed At",
+            "description": "When consolidation last failed permanently (ISO 8601)"
+          },
+          "history": {
+            "anyOf": [
+              {
+                "items": {},
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History",
+            "description": "Deprecated, always empty, observations only. Use GET /memories/{memory_id}/history.",
+            "deprecated": true
+          },
+          "source_memory_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Memory Ids",
+            "description": "An observation's source facts. Absent for a source fact."
+          },
+          "source_memories": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MemoryUnitSourceMemory"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Memories",
+            "description": "An observation's source facts, resolved. Absent for a source fact."
+          },
+          "attachments": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChunkAttachment"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attachments",
+            "description": "Attachments the memory came from. Omitted when there are none."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "MemoryUnitResponse",
+        "description": "One memory unit, as GET and PATCH /memories/{memory_id} return it.\n\nThe routes answer with the store's dict as-is: they are served with\n``response_model_exclude_unset``, so a key the store did not emit (``history``,\n``source_memory_ids``, ``source_memories``, ``attachments``) stays absent rather than\nturning into a null, and ``extra=\"allow\"`` keeps any key not declared here."
+      },
+      "MemoryUnitSourceMemory": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "Source memory unit ID"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "The source fact text",
+            "default": ""
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type",
+            "description": "Fact type of the source fact"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context",
+            "description": "Context the source fact was captured in"
+          },
+          "occurred_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred Start",
+            "description": "Start of the event interval (ISO 8601)"
+          },
+          "mentioned_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mentioned At",
+            "description": "When the source fact was mentioned (ISO 8601)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "MemoryUnitSourceMemory",
+        "description": "A source fact an observation was consolidated from, as the detail view shows it."
+      },
+      "MemoryUnitState": {
+        "type": "string",
+        "enum": [
+          "valid",
+          "invalidated"
+        ],
+        "title": "MemoryUnitState",
+        "description": "Curation state of a memory unit. A named enum, not a Literal, so generated clients\ndon't name it after the field (see ``ObservationTreeFileKind``)."
       },
       "MentalModelDeltaOperations": {
         "properties": {
@@ -21309,6 +21855,30 @@
             "title": "Updated At",
             "description": "When this operation's row last changed (claim, progress heartbeat, or completion)."
           },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At",
+            "description": "When a worker picked the operation up for its current or last attempt. A retry or a deferral clears it, so it describes the last attempt, not the first. Null while the operation waits in the queue. Null for a parent batch operation in this list: a worker runs its sub-batches, never the parent itself; the single-operation read derives it from them."
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At",
+            "description": "When the operation ended: set when it completes, fails or is cancelled. Null while it runs."
+          },
           "status": {
             "type": "string",
             "title": "Status"
@@ -21467,6 +22037,18 @@
             ],
             "title": "Updated At"
           },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At",
+            "description": "When a worker picked the operation up for its current or last attempt. A retry or a deferral clears it, so it describes the last attempt, not the first. Null while the operation waits in the queue. For a parent batch operation, which a worker never runs itself, it is the earliest start among its sub-batches."
+          },
           "completed_at": {
             "anyOf": [
               {
@@ -21589,6 +22171,7 @@
           "created_at": "2024-01-15T10:30:00Z",
           "operation_id": "550e8400-e29b-41d4-a716-446655440000",
           "operation_type": "refresh_mental_model",
+          "started_at": "2024-01-15T10:30:05Z",
           "status": "completed",
           "updated_at": "2024-01-15T10:31:30Z"
         }
@@ -22666,6 +23249,17 @@
               }
             ],
             "title": "Source Fact Ids"
+          },
+          "proof_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proof Count"
           },
           "scores": {
             "anyOf": [
@@ -23910,6 +24504,102 @@
         "title": "SourceFactsIncludeOptions",
         "description": "Options for including source facts for observation-type results."
       },
+      "StatsSummaryResponse": {
+        "properties": {
+          "bank_id": {
+            "type": "string",
+            "title": "Bank Id"
+          },
+          "start_date": {
+            "type": "string",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "title": "End Date"
+          },
+          "hours": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryTimeseriesBucket"
+            },
+            "type": "array",
+            "title": "Hours",
+            "description": "Memories per UTC hour by fact type, on mentioned_at (else created_at). Only hours that have memories, so a client can regroup them into its own time zone's days and hours."
+          },
+          "documents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documents",
+            "description": "Documents created in the window; null when the store can't say."
+          },
+          "harnesses": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SummaryCount"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Harnesses",
+            "description": "Those documents per coding agent (`harness:<id>` tag), most first; null when the store can't say."
+          },
+          "entities": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SummaryCount"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entities",
+            "description": "The entities most memories in the window mention, most first; null when the store can't say."
+          },
+          "strongest_observation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SummaryMemory"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The window's observation backed by the most facts; null when there is none or the store can't say."
+          },
+          "first_memory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SummaryMemory"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The window's earliest memory; null when there is none or the store can't say."
+          }
+        },
+        "type": "object",
+        "required": [
+          "bank_id",
+          "start_date",
+          "end_date"
+        ],
+        "title": "StatsSummaryResponse",
+        "description": "A bank's window summed up in the database: what a year-in-numbers view needs."
+      },
       "StrategyPreview": {
         "properties": {
           "active": {
@@ -24012,6 +24702,58 @@
         ],
         "title": "StrategyScopePreview",
         "description": "One existing observation scope in a consolidation-strategy preview."
+      },
+      "SummaryCount": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "count"
+        ],
+        "title": "SummaryCount",
+        "description": "A name and how often it appears in the window."
+      },
+      "SummaryMemory": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Time",
+            "description": "When it happened: mentioned_at, else created_at."
+          },
+          "proof_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proof Count",
+            "description": "Facts backing it (observations only)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "time"
+        ],
+        "title": "SummaryMemory",
+        "description": "One memory quoted by a stats summary."
       },
       "TagGroupAnd-Input": {
         "properties": {
