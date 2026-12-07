@@ -12,6 +12,7 @@ import re
 from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Literal, cast, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, create_model, field_validator
@@ -306,14 +307,9 @@ class ExtractedFact(BaseModel):
     def ensure_entities_list(cls, v):
         return _coerce_entity_strings(v)
 
-    from_attachments: list[int] | None = Field(
-        default=None,
-        description=(
-            "Numbers of the attachments this fact's information came from, as listed under "
-            "ATTACHMENTS. Leave empty for facts drawn from the surrounding text. Only list an "
-            "attachment when the fact could not be stated without looking at it."
-        ),
-    )
+    # `from_attachments` is layered dynamically via `_with_attachment_attribution`
+    # only for chunks carrying attachment placeholders, so text-only chunks never
+    # force an unbounded integer list under strict JSON schema.
 
 
 class FactExtractionResponse(BaseModel):
@@ -464,15 +460,6 @@ class ExtractedFactVerbose(BaseModel):
     def ensure_entities_list(cls, v):
         return _coerce_entity_strings(v)
 
-    from_attachments: list[int] | None = Field(
-        default=None,
-        description=(
-            "Numbers of the attachments this fact's information came from, as listed under "
-            "ATTACHMENTS. Leave empty for facts drawn from the surrounding text. Only list an "
-            "attachment when the fact could not be stated without looking at it."
-        ),
-    )
-
 
 class FactExtractionResponseVerbose(BaseModel):
     """Response for verbose fact extraction."""
@@ -513,15 +500,6 @@ class ExtractedFactNoCausal(BaseModel):
     @classmethod
     def ensure_entities_list(cls, v):
         return _coerce_entity_strings(v)
-
-    from_attachments: list[int] | None = Field(
-        default=None,
-        description=(
-            "Numbers of the attachments this fact's information came from, as listed under "
-            "ATTACHMENTS. Leave empty for facts drawn from the surrounding text. Only list an "
-            "attachment when the fact could not be stated without looking at it."
-        ),
-    )
 
 
 class FactExtractionResponseNoCausal(BaseModel):
@@ -1715,6 +1693,57 @@ def _with_optional_dimensions(fact_class: type[BaseModel]) -> type[BaseModel]:
     return create_model(f"{fact_class.__name__}OptionalDimensions", __base__=fact_class, **optional)
 
 
+def _count_chunk_attachments(chunk: str) -> int:
+    """Count inline attachment placeholders in a chunk after text sanitization."""
+    return sum(1 for _ in attachment_content.iter_placeholder_ids(_sanitize_text(chunk) or ""))
+
+
+@lru_cache(maxsize=64)
+def _with_attachment_attribution(response_schema: type[BaseModel], attachment_count: int) -> type[BaseModel]:
+    """Layer ``from_attachments`` onto a response schema only when a chunk carries attachments.
+
+    Under strict structured output every declared property is required, so declaring
+    ``from_attachments: list[int] | None`` on the text-only fact models forces models
+    to emit it even when the chunk has no ``ATTACHMENTS`` section — which can trigger
+    unbounded integer counting loops or hallucinated ``[0]`` values.
+
+    Omitting it when ``attachment_count <= 0`` preserves schema hoisting, object
+    identity, and prompt-cache sharing for text-only chunks while still exposing
+    the numbered range (``1`` or ``1 to N``) for chunks with inline attachments.
+    """
+    if attachment_count <= 0:
+        return response_schema
+
+    facts_field = getattr(response_schema, "model_fields", {}).get("facts")
+    args = get_args(getattr(facts_field, "annotation", None))
+    fact_class = args[0] if args else None
+    if (
+        not isinstance(fact_class, type)
+        or not issubclass(fact_class, BaseModel)
+        or issubclass(fact_class, VerbatimExtractedFact)
+        or "from_attachments" in fact_class.model_fields
+    ):
+        return response_schema
+
+    description = (
+        f"Numbers of the attachments this fact's information came from ({_numbering_phrase(attachment_count)}, "
+        "as listed under ATTACHMENTS). Leave empty for facts drawn from the surrounding text. Only list an "
+        "attachment when the fact could not be stated without looking at it."
+    )
+    fact_with_attachments = create_model(
+        f"{fact_class.__name__}WithAttachments",
+        __base__=fact_class,
+        from_attachments=(list[int] | None, Field(default=None, description=description)),
+    )
+    return create_model(
+        f"{response_schema.__name__}WithAttachments",
+        facts=(
+            list[fact_with_attachments],  # type: ignore[valid-type]
+            Field(description=facts_field.description if facts_field is not None else None),
+        ),
+    )
+
+
 @dataclass(frozen=True)
 class ExtractionPrompt:
     """Prebuilt extraction system prompt and Pydantic response schema.
@@ -1935,10 +1964,14 @@ def build_chunk_prompt_parts(
         context_before=context_before,
         context_after=context_after,
     )
+    response_schema = _with_attachment_attribution(
+        extraction_prompt.response_schema,
+        _count_chunk_attachments(chunk),
+    )
     return ChunkPromptParts(
         system_prompt=extraction_prompt.system_prompt,
         user_message=user_message,
-        response_schema=extraction_prompt.response_schema,
+        response_schema=response_schema,
     )
 
 
@@ -3297,7 +3330,10 @@ async def extract_facts_from_contents_batch_api(
                 config,
                 extraction_prompt.system_prompt,
                 user_message,
-                extraction_prompt.response_schema,
+                _with_attachment_attribution(
+                    extraction_prompt.response_schema,
+                    _count_chunk_attachments(chunk),
+                ),
             )
 
             batch_requests.append(BatchRequest(custom_id=custom_id, body=request_body))

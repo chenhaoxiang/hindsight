@@ -178,16 +178,23 @@ are separately identifiable. A rejected or interrupted validation is retained as
 
 Current stable update candidate (source/PR acceptance only, not installation):
 
-- API `1.3.1-fork.1` / Python `1.3.1+fork.1`: exact upstream `v1.3.1`,
+- API `1.3.1-fork.2` / Python `1.3.1+fork.2`: exact upstream `v1.3.1`,
   `931ace5ed911be6e988ed388f115823eb25109f6`, plus
-  [.github/patches/api-1.3.1-fork.1.patch](patches/api-1.3.1-fork.1.patch).
-  Upstream `v1.3.1` absorbed the fair-consolidation round top-up with round-robin
-  filling across groups (`#7164`). The overlay therefore drops our redundant
-  `_fair_group_slice` patch while keeping the `decision_engine` retry floor, Cohere
-  tokenizer input budgeting, stable-chunk retain path, reflect transport-budget abort,
-  and consolidation invalid-remote-request propagation. The maintenance API production
-  tree equals this export plus overlay. The full official wrapper is `1.3.1` with a
-  `==1.3.1` dependency, satisfied by the local `1.3.1+fork.1` version.
+  [.github/patches/api-1.3.1-fork.2.patch](patches/api-1.3.1-fork.2.patch).
+  Extends `1.3.1-fork.1` by layering `from_attachments` onto the fact-extraction
+  response schema only for chunks that carry inline attachment placeholders, so
+  text-only chunks under strict JSON schema never require an unbounded integer list
+  without an `ATTACHMENTS` prompt section. The maintenance API production tree
+  equals this export plus overlay. The full official wrapper is `1.3.1` with a
+  `==1.3.1` dependency, satisfied by the local `1.3.1+fork.2` version.
+- Previous API candidate, preserved for reproduction: `1.3.1-fork.1` / Python
+  `1.3.1+fork.1`, exact upstream `v1.3.1`
+  (`931ace5ed911be6e988ed388f115823eb25109f6`) plus
+  [.github/patches/api-1.3.1-fork.1.patch](patches/api-1.3.1-fork.1.patch)
+  (upstream `v1.3.1` absorbed `#7164` fair-consolidation round top-up; keeps
+  `decision_engine` retry floor, Cohere tokenizer input budgeting, stable-chunk
+  retain path, reflect transport-budget abort, and consolidation
+  invalid-remote-request propagation).
 - Previous API candidate, preserved for reproduction: `1.3.0-fork.1` / Python
   `1.3.0+fork.1`, exact upstream `v1.3.0`
   (`937886199e0e3443f41f4d8180a16b12cc95c547`) plus
