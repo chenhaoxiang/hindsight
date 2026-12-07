@@ -27,8 +27,6 @@ from hindsight_api.engine.retain.fact_extraction import (
     Fact,
     _attachment_ids_for,
     _build_extraction_prompt_and_schema,
-    _build_request_body,
-    _count_chunk_attachments,
     _with_attachment_attribution,
     build_chunk_prompt_parts,
 )
@@ -160,23 +158,33 @@ def test_text_only_chunk_omits_from_attachments_from_schema(mode, causal, iso_pa
 
 
 @pytest.mark.parametrize(
-    ("mode", "causal", "iso_pattern", "labels"),
+    ("mode", "causal", "iso_pattern", "optional_dimensions", "labels"),
     [
-        ("concise", True, False, None),
-        ("concise", True, True, None),
-        ("verbose", True, False, None),
-        ("concise", False, False, None),
+        ("concise", True, False, False, None),
+        ("concise", True, True, False, None),
+        ("concise", True, True, True, None),
+        ("verbose", True, False, False, None),
+        ("concise", False, False, False, None),
         (
             "concise",
             True,
             True,
+            False,
             [{"key": "topic", "type": "multi-values", "values": [{"value": "ops"}, {"value": "eng"}]}],
         ),
     ],
 )
-def test_chunk_with_attachments_exposes_from_attachments_in_schema(mode, causal, iso_pattern, labels):
-    """Chunks carrying inline attachments expose from_attachments with the exact numbered range."""
-    cfg = _extraction_config(mode=mode, causal=causal, iso_pattern=iso_pattern, entity_labels=labels)
+def test_chunk_with_attachments_exposes_from_attachments_in_schema(
+    mode, causal, iso_pattern, optional_dimensions, labels
+):
+    """Chunks carrying inline attachments expose from_attachments across modes and share one cached schema."""
+    cfg = _extraction_config(
+        mode=mode,
+        causal=causal,
+        iso_pattern=iso_pattern,
+        optional_dimensions=optional_dimensions,
+        entity_labels=labels,
+    )
     prebuilt = _build_extraction_prompt_and_schema(cfg)
     parts = build_chunk_prompt_parts(cfg, chunk=CHUNK, extraction_prompt=prebuilt)
 
@@ -188,24 +196,29 @@ def test_chunk_with_attachments_exposes_from_attachments_in_schema(mode, causal,
     assert strict_fact["additionalProperties"] is False
     assert "from_attachments" in strict_fact["properties"]
     assert "from_attachments" in strict_fact["required"]
-    assert "(1 to 2," in strict_fact["properties"]["from_attachments"]["description"]
+    assert "ATTACHMENTS" in strict_fact["properties"]["from_attachments"]["description"]
 
     # Non-strict schema keeps from_attachments optional while still declaring it.
     provider_fact = _fact_schema_def(provider_json_schema(parts.response_schema))
     assert "from_attachments" in provider_fact["properties"]
     assert "from_attachments" not in provider_fact.get("required", [])
 
-    # Cached by (base_schema, attachment_count) so repeated attachment chunks reuse one class.
-    parts_again = build_chunk_prompt_parts(cfg, chunk=CHUNK, extraction_prompt=prebuilt)
-    assert parts_again.response_schema is parts.response_schema
-
-
-def test_single_attachment_chunk_uses_singular_range_in_schema():
-    cfg = _extraction_config(mode="concise", causal=True, iso_pattern=True)
+    # Cached by base schema alone so single- and multi-attachment chunks share one schema class.
     one_att_chunk = f"diagram: {attachment_placeholder('a' * 64)}"
-    parts = build_chunk_prompt_parts(cfg, chunk=one_att_chunk)
-    strict_fact = _fact_schema_def(strict_json_schema(parts.response_schema))
-    assert "(1," in strict_fact["properties"]["from_attachments"]["description"]
+    parts_single = build_chunk_prompt_parts(cfg, chunk=one_att_chunk, extraction_prompt=prebuilt)
+    assert parts_single.response_schema is parts.response_schema
+    assert "numbered 1 in the order" in parts_single.user_message
+    assert "numbered 1 to 2 in the order" in parts.user_message
+
+
+def test_text_only_fast_path_does_not_pollute_attachment_schema_cache():
+    from hindsight_api.engine.retain.fact_extraction import _with_attachment_attribution_cached
+
+    _with_attachment_attribution_cached.cache_clear()
+    cfg = _extraction_config(mode="concise", causal=True, iso_pattern=True)
+    prebuilt = _build_extraction_prompt_and_schema(cfg)
+    assert _with_attachment_attribution(prebuilt.response_schema, 0) is prebuilt.response_schema
+    assert _with_attachment_attribution_cached.cache_info().currsize == 0
 
 
 def test_verbatim_mode_keeps_from_attachments_absent_even_with_attachments():
@@ -216,30 +229,112 @@ def test_verbatim_mode_keeps_from_attachments_absent_even_with_attachments():
     assert "from_attachments" not in _fact_schema_def(strict_json_schema(parts.response_schema))["properties"]
 
 
-def test_batch_request_body_matches_chunk_attachment_presence():
+@pytest.mark.asyncio
+async def test_batch_api_threads_conditional_from_attachments_schema():
+    """End-to-end check that extract_facts_from_contents_batch_api omits/adds from_attachments per chunk."""
+    from hindsight_api.engine.response_models import (
+        BatchRequestCounts,
+        BatchResult,
+        BatchStatus,
+        BatchSubmission,
+        TokenUsage,
+    )
+    from hindsight_api.engine.retain.fact_extraction import (
+        RetainContent,
+        extract_facts_from_contents_batch_api,
+    )
+
     cfg = _extraction_config(mode="concise", causal=True, iso_pattern=True)
-    batch_impl = SimpleNamespace(model="test-model", provider="openai", openai_service_tier=None)
-    prebuilt = _build_extraction_prompt_and_schema(cfg)
+    cfg.retain_chunk_size = 3000
+    cfg.retain_structured_chunk_size = None
+    cfg.retain_chunk_context_tokens = 0
+    cfg.retain_max_attachments_per_chunk = 8
+    cfg.retain_batch_poll_interval_seconds = 0.0
+    cfg.bank_timezone = "UTC"
+    cfg.default_observation_scopes = None
 
-    text_body = _build_request_body(
-        batch_impl,
-        cfg,
-        prebuilt.system_prompt,
-        "text chunk",
-        _with_attachment_attribution(prebuilt.response_schema, _count_chunk_attachments("plain text")),
-    )
-    att_body = _build_request_body(
-        batch_impl,
-        cfg,
-        prebuilt.system_prompt,
-        "att chunk",
-        _with_attachment_attribution(prebuilt.response_schema, _count_chunk_attachments(CHUNK)),
+    submitted_requests = []
+
+    class _FakeBatchImpl:
+        model = "test-model"
+        provider = "openai"
+        openai_service_tier = None
+        batch_account_key = "test-account"
+
+        async def submit_batch(self, requests):
+            submitted_requests.extend(requests)
+            return BatchSubmission(batch_id="batch-1", status="submitted", request_count=len(requests))
+
+        async def get_batch_status(self, batch_id):
+            return BatchStatus(
+                batch_id=batch_id,
+                status="completed",
+                request_counts=BatchRequestCounts(total=len(submitted_requests), completed=len(submitted_requests)),
+            )
+
+        async def retrieve_batch_results(self, batch_id):
+            import json
+
+            return [
+                BatchResult(
+                    custom_id=submitted_requests[0].custom_id,
+                    content=json.dumps(
+                        {
+                            "facts": [
+                                {
+                                    "what": "Alice launched v2",
+                                    "when": "N/A",
+                                    "where": "N/A",
+                                    "who": "Alice",
+                                    "why": "N/A",
+                                    "fact_type": "world",
+                                }
+                            ]
+                        }
+                    ),
+                    usage=TokenUsage(),
+                ),
+                BatchResult(
+                    custom_id=submitted_requests[1].custom_id,
+                    content=json.dumps(
+                        {
+                            "facts": [
+                                {
+                                    "what": "Bar chart shows 42%",
+                                    "when": "N/A",
+                                    "where": "N/A",
+                                    "who": "N/A",
+                                    "why": "N/A",
+                                    "fact_type": "world",
+                                    "from_attachments": [1],
+                                }
+                            ]
+                        }
+                    ),
+                    usage=TokenUsage(),
+                ),
+            ]
+
+    async def _batch_provider_impl(account_key=None):
+        return _FakeBatchImpl()
+
+    llm_config = SimpleNamespace(batch_provider_impl=_batch_provider_impl)
+    result = await extract_facts_from_contents_batch_api(
+        contents=[
+            RetainContent(content="Plain prose about Alice launching v2."),
+            RetainContent(content=CHUNK),
+        ],
+        llm_config=llm_config,
+        config=cfg,
     )
 
-    text_fact = _fact_schema_def(text_body["response_format"]["json_schema"]["schema"])
-    att_fact = _fact_schema_def(att_body["response_format"]["json_schema"]["schema"])
+    assert len(submitted_requests) == 2
+    text_fact = _fact_schema_def(submitted_requests[0].body["response_format"]["json_schema"]["schema"])
+    att_fact = _fact_schema_def(submitted_requests[1].body["response_format"]["json_schema"]["schema"])
     assert "from_attachments" not in text_fact["properties"]
     assert "from_attachments" in att_fact["properties"]
+    assert result.facts[0].attachment_ids == []
+    assert result.facts[1].attachment_ids == [FIRST]
 
 
 def test_attachment_attribution_schema_is_gemini_sdk_compatible():

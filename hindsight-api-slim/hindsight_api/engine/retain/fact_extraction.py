@@ -1698,22 +1698,15 @@ def _count_chunk_attachments(chunk: str) -> int:
     return sum(1 for _ in attachment_content.iter_placeholder_ids(_sanitize_text(chunk) or ""))
 
 
+_FROM_ATTACHMENTS_FIELD_DESCRIPTION = (
+    "Numbers of the attachments this fact's information came from, as listed under "
+    "ATTACHMENTS. Leave empty for facts drawn from the surrounding text. Only list an "
+    "attachment when the fact could not be stated without looking at it."
+)
+
+
 @lru_cache(maxsize=64)
-def _with_attachment_attribution(response_schema: type[BaseModel], attachment_count: int) -> type[BaseModel]:
-    """Layer ``from_attachments`` onto a response schema only when a chunk carries attachments.
-
-    Under strict structured output every declared property is required, so declaring
-    ``from_attachments: list[int] | None`` on the text-only fact models forces models
-    to emit it even when the chunk has no ``ATTACHMENTS`` section — which can trigger
-    unbounded integer counting loops or hallucinated ``[0]`` values.
-
-    Omitting it when ``attachment_count <= 0`` preserves schema hoisting, object
-    identity, and prompt-cache sharing for text-only chunks while still exposing
-    the numbered range (``1`` or ``1 to N``) for chunks with inline attachments.
-    """
-    if attachment_count <= 0:
-        return response_schema
-
+def _with_attachment_attribution_cached(response_schema: type[BaseModel]) -> type[BaseModel]:
     facts_field = getattr(response_schema, "model_fields", {}).get("facts")
     args = get_args(getattr(facts_field, "annotation", None))
     fact_class = args[0] if args else None
@@ -1725,15 +1718,10 @@ def _with_attachment_attribution(response_schema: type[BaseModel], attachment_co
     ):
         return response_schema
 
-    description = (
-        f"Numbers of the attachments this fact's information came from ({_numbering_phrase(attachment_count)}, "
-        "as listed under ATTACHMENTS). Leave empty for facts drawn from the surrounding text. Only list an "
-        "attachment when the fact could not be stated without looking at it."
-    )
     fact_with_attachments = create_model(
         f"{fact_class.__name__}WithAttachments",
         __base__=fact_class,
-        from_attachments=(list[int] | None, Field(default=None, description=description)),
+        from_attachments=(list[int] | None, Field(default=None, description=_FROM_ATTACHMENTS_FIELD_DESCRIPTION)),
     )
     return create_model(
         f"{response_schema.__name__}WithAttachments",
@@ -1742,6 +1730,25 @@ def _with_attachment_attribution(response_schema: type[BaseModel], attachment_co
             Field(description=facts_field.description if facts_field is not None else None),
         ),
     )
+
+
+def _with_attachment_attribution(response_schema: type[BaseModel], attachment_count: int) -> type[BaseModel]:
+    """Layer ``from_attachments`` onto a response schema only when a chunk carries attachments.
+
+    Under strict structured output every declared property is required, so declaring
+    ``from_attachments: list[int] | None`` on the text-only fact models forces models
+    to emit it even when the chunk has no ``ATTACHMENTS`` section — which can trigger
+    unbounded integer counting loops or hallucinated ``[0]`` values.
+
+    Omitting it when ``attachment_count <= 0`` preserves schema hoisting, object
+    identity, and prompt-cache sharing for text-only chunks without polluting the
+    cache with transient text-only schema classes, while sharing a single
+    count-independent attachment schema across multimodal chunks (the exact
+    ``1`` / ``1 to N`` range lives in the user message's ``ATTACHMENTS`` section).
+    """
+    if attachment_count <= 0:
+        return response_schema
+    return _with_attachment_attribution_cached(response_schema)
 
 
 @dataclass(frozen=True)
