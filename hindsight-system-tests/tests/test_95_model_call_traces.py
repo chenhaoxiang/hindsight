@@ -34,20 +34,21 @@ async def test_embedding_and_rerank_calls_are_in_request_history(client, llm, ba
     for _ in range(50):
         embedding = (await traces.list_llm_requests(bank_id, call_type="embedding", limit=500)).items
         rerank = (await traces.list_llm_requests(bank_id, call_type="rerank", limit=500)).items
-        # Consolidation also embeds queries. Its earlier buffered row must not end the wait
-        # before this recall's embedding and same-run rerank have both been flushed.
-        query_rows = [r for r in embedding if r.scope == "embedding_query" and r.operation == "recall"]
-        retained_rows = [r for r in embedding if r.scope == "embedding_document" and r.operation == "retain"]
-        if retained_rows and any(
-            q.trace_id and any(r.operation == "recall" and r.trace_id == q.trace_id for r in rerank)
-            for q in query_rows
+        # Wait for the rows asserted on below, not any of their kind: consolidation embeds and
+        # reranks too, and its rows can land before the recall's (#7228).
+        query = next((r for r in embedding if r.scope == "embedding_query" and r.operation == "recall"), None)
+        if (
+            query is not None and query.trace_id
+            and any(r.scope == "embedding_document" and r.operation == "retain" for r in embedding)
+            and any(r.operation == "recall" and r.trace_id == query.trace_id for r in rerank)
         ):
             break
         await asyncio.sleep(0.1)
     else:
-        raise AssertionError(f"missing traces: embedding={[r.scope for r in embedding]} rerank={len(rerank)}")
+        raise AssertionError(
+            f"missing traces: embedding={[(r.scope, r.operation) for r in embedding]} rerank={len(rerank)}"
+        )
 
-    query = next(r for r in embedding if r.scope == "embedding_query" and r.operation == "recall")
     assert query.provider == "openai" and query.status == "success"
     assert query.input == {"texts": ["Where does Alice live?"]}
     assert query.input_tokens == len("Where does Alice live?".split())

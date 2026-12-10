@@ -39,6 +39,7 @@ from .base import (
     DeletePredicate,
     DocumentBase,
     DocumentChunkState,
+    DocumentCursor,
     DocumentSourceUnits,
     DocumentTags,
     EntityPrunePassResult,
@@ -53,6 +54,7 @@ from .base import (
     RelabelResult,
     RelinkPassResult,
     RetagResult,
+    RetainLinkCounts,
     ScanPage,
     SemanticBm25Result,
     StatsSummaryAggregates,
@@ -1065,6 +1067,7 @@ class PostgresMemories(MemoriesExtension):
         end_date: datetime | None,
         limit: int,
         offset: int,
+        cursor: DocumentCursor | None = None,
     ) -> dict:
         return await documents.list_documents(
             backend=backend,
@@ -1079,6 +1082,7 @@ class PostgresMemories(MemoriesExtension):
             end_date=end_date,
             limit=limit,
             offset=offset,
+            cursor=cursor,
         )
 
     async def get_chunk_row(self, *, conn, fq_table, bank_id: str | None, chunk_id: str) -> Mapping[str, Any] | None:
@@ -1544,10 +1548,7 @@ class PostgresMemories(MemoriesExtension):
             log_buffer=log_buffer,
         )
 
-    async def create_temporal_links(self, *, conn, ops, bank_id: str, unit_ids: list[str]) -> int:
-        return await pg_links.create_temporal_links_batch_per_fact(conn, bank_id, unit_ids, log_buffer=[], ops=ops)
-
-    async def create_semantic_links(
+    async def create_retain_links(
         self,
         *,
         conn,
@@ -1555,24 +1556,20 @@ class PostgresMemories(MemoriesExtension):
         bank_id: str,
         unit_ids: list[str],
         embeddings: Sequence[EmbeddingLike],
-        threshold: float,
-        pre_computed_ann_links: list[tuple] | None = None,
-    ) -> int:
-        return await pg_links.create_semantic_links_batch(
+        semantic_threshold: float | None,
+        pre_computed_ann_links: list[tuple] | None,
+        causal_relations_per_fact: list[list[CausalRelation]],
+    ) -> RetainLinkCounts:
+        return await pg_links.create_retain_links(
             conn,
             bank_id,
             unit_ids,
-            embeddings,
-            threshold=threshold,
-            log_buffer=[],
+            embeddings=embeddings,
+            semantic_threshold=semantic_threshold,
             pre_computed_ann_links=pre_computed_ann_links,
+            causal_relations_per_fact=causal_relations_per_fact,
             ops=ops,
         )
-
-    async def create_causal_links(
-        self, *, conn, ops, bank_id: str, unit_ids: list[str], causal_relations_per_fact: list[list[CausalRelation]]
-    ) -> int:
-        return await pg_links.create_causal_links_batch(conn, bank_id, unit_ids, causal_relations_per_fact, ops=ops)
 
     async def restore_legacy_causal_links(
         self, *, conn, ops, bank_id: str, unit_ids: list[str], causal_relations_per_fact: list[list[CausalRelation]]

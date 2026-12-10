@@ -117,3 +117,53 @@ async def test_the_scheduled_refresh_completes_cleanly(client, llm, bank_id, pag
 
     read = await client.pages.get_page(bank_id, page.page_id)
     assert read.body.strip(), "the page was left empty by the refresh"
+
+
+@pytest.mark.parametrize("mode", ["delta", "full"])
+async def test_refresh_after_the_only_source_document_is_deleted(client, llm, bank_id, page, settled, mode):
+    """Delta retracts deleted claims; a source-less full refresh keeps the existing page."""
+    # Cite what it was written from, as a real model does: the fixture's page cites
+    # nothing, so nothing could notice its source going away.
+    cited = (await client.memory.list_memories(bank_id, limit=100)).items
+    llm.reset()
+    llm.on_step("reflect", tool="done").returns_tool_call(
+        "done",
+        answer=ORIGINAL_ANSWER,
+        memory_ids=[m.id for m in cited if m.fact_type != "observation"],
+        observation_ids=[m.id for m in cited if m.fact_type == "observation"],
+    )
+    # The search has to find them: an id the agent never read is not a citation.
+    reflect_loop(llm, answer=ORIGINAL_ANSWER, query="Alice Berlin")
+    created = await client.mental_models.create_mental_model(
+        bank_id,
+        {
+            "name": "Alice housing",
+            "source_query": "Where does Alice live?",
+            "trigger": {"mode": mode, "refresh_after_consolidation": True, "exclude_mental_models": True},
+        },
+    )
+    await settled(bank_id)
+    model = await client.mental_models.get_mental_model(bank_id, created.mental_model_id, detail="full")
+    assert ORIGINAL_ANSWER in model.content
+    assert any(model.reflect_response["based_on"].values()), "the model must cite its source for this story"
+    original_content = model.content
+
+    documents = await client.documents.list_documents(bank_id)
+    assert len(documents.items) == 1
+    await client.documents.delete_document(bank_id, documents.items[0].id)
+    await settled(bank_id)
+
+    if mode == "full":
+        # Require a real full refresh even when retraction scheduling skips this mode.
+        await client.mental_models.refresh_mental_model(bank_id, created.mental_model_id)
+        await settled(bank_id)
+
+    failed = await client.operations.list_operations(bank_id, status="failed", limit=100)
+    assert failed.operations == [], "the refresh triggered by the delete failed"
+
+    model = await client.mental_models.get_mental_model(bank_id, created.mental_model_id, detail="full")
+    if mode == "delta":
+        assert model.content.strip() == ""
+        assert not any(model.reflect_response["based_on"].values())
+    else:
+        assert model.content == original_content
