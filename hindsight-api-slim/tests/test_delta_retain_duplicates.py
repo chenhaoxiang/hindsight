@@ -654,3 +654,135 @@ async def test_same_content_retain_overtaken_between_load_and_write_stores_each_
         assert len(unit_texts) == len(expected_chunks)
     finally:
         await memory_no_llm.delete_bank(bank_id, request_context=request_context)
+
+
+@pytest.mark.asyncio
+@pytest.mark.memory_backend_incompatible
+async def test_delta_retry_keeps_a_chunk_committed_by_a_concurrent_writer(memory_no_llm, request_context, monkeypatch):
+    """A deadlock after dedup must not discard a concurrent writer's already committed chunk."""
+    from contextvars import ContextVar
+
+    from asyncpg.exceptions import DeadlockDetectedError
+
+    from hindsight_api.engine.retain import orchestrator
+    from hindsight_api.engine.retain.fact_extraction import chunk_text
+
+    bank_id = f"test_delta_overlap_retry_{_ts()}"
+    document_id = "overlapping-delta"
+    prefix = "\n\n".join(f"Section {i}: " + f"Worker {i} maintains this site. " * 115 for i in range(3))
+    before = prefix + "\n\n" + "Alice manages the old greenhouse. " * 220
+    after = prefix + "\n\n" + "Marta manages the new greenhouse. " * 220
+    expected_chunks = chunk_text(after, max_chars=3000)
+
+    await memory_no_llm.retain_async(
+        bank_id=bank_id, document_id=document_id, content=before, request_context=request_context
+    )
+    cfg = memory_no_llm._config_resolver._global_config
+    monkeypatch.setattr(cfg, "retain_chunk_batch_size", 1)
+    monkeypatch.setattr(cfg, "retain_batch_tokens", 10_000_000)
+
+    writer: ContextVar[str] = ContextVar("writer")
+    first_extractions = 0
+    retry_extractions = 0
+    retry_writes = 0
+    retry_extractions_at_deadlock = 0
+    retry_skipped_chunk = False
+    retry_planned, partial_committed = asyncio.Event(), asyncio.Event()
+    retry_first_batch_committed = asyncio.Event()
+    release_first, release_retry = asyncio.Event(), asyncio.Event()
+    release_retry_final = asyncio.Event()
+    real_extract = orchestrator._extract_and_embed
+    real_insert = orchestrator._insert_facts_and_links
+    real_drop = orchestrator._drop_committed_chunks
+
+    async def coordinate_extraction(*args, **kwargs):
+        nonlocal first_extractions, retry_extractions
+        if writer.get() == "first":
+            first_extractions += 1
+            if first_extractions == 2:
+                partial_committed.set()
+                await release_first.wait()
+        else:
+            retry_extractions += 1
+            if retry_extractions == 1:
+                retry_planned.set()
+                await release_retry.wait()
+            elif retry_extractions == 2:
+                retry_first_batch_committed.set()
+                await release_retry_final.wait()
+        return await real_extract(*args, **kwargs)
+
+    def record_skip(*args, **kwargs):
+        nonlocal retry_skipped_chunk
+        if writer.get() == "retry":
+            retry_skipped_chunk = True
+        return real_drop(*args, **kwargs)
+
+    async def inject_deadlock(*args, **kwargs):
+        nonlocal retry_writes, retry_extractions_at_deadlock
+        if writer.get() == "retry":
+            retry_writes += 1
+            if retry_writes == 1:
+                assert retry_skipped_chunk
+                retry_extractions_at_deadlock = retry_extractions
+                raise DeadlockDetectedError("deadlock after skipping an already committed chunk")
+            if retry_writes == 2:
+                assert retry_extractions == retry_extractions_at_deadlock
+        return await real_insert(*args, **kwargs)
+
+    async def retain(name: str):
+        writer.set(name)
+        return await memory_no_llm.retain_async(
+            bank_id=bank_id, content=after, document_id=document_id, request_context=request_context
+        )
+
+    monkeypatch.setattr(orchestrator, "_extract_and_embed", coordinate_extraction)
+    monkeypatch.setattr(orchestrator, "_drop_committed_chunks", record_skip)
+    monkeypatch.setattr(orchestrator, "_insert_facts_and_links", inject_deadlock)
+
+    tasks = []
+    try:
+        retrying = asyncio.create_task(retain("retry"))
+        tasks.append(retrying)
+        await asyncio.wait_for(retry_planned.wait(), timeout=20)
+        original = asyncio.create_task(retain("first"))
+        tasks.append(original)
+        await asyncio.wait_for(partial_committed.wait(), timeout=20)
+        partial = await memory_no_llm.list_document_chunks(
+            bank_id, document_id, limit=100, request_context=request_context
+        )
+        committed = [chunk for chunk in partial["items"] if "Marta manages" in chunk["chunk_text"]]
+        assert len(committed) == 1
+        committed_id = committed[0]["chunk_id"]
+        release_retry.set()
+        await asyncio.wait_for(retry_first_batch_committed.wait(), timeout=20)
+
+        # Observe the retried transaction's committed state before a later
+        # extraction, or the other writer, can restore a missing chunk.
+        retried = await memory_no_llm.list_document_chunks(
+            bank_id, document_id, limit=100, request_context=request_context
+        )
+        assert committed_id in {chunk["chunk_id"] for chunk in retried["items"]}
+        release_retry_final.set()
+        await asyncio.wait_for(retrying, timeout=20)
+        assert retry_writes >= 2
+        stored = await memory_no_llm.get_document(document_id, bank_id, request_context=request_context)
+        assert stored["original_text"] == after
+        chunks = await memory_no_llm.list_document_chunks(
+            bank_id, document_id, limit=100, request_context=request_context
+        )
+        assert [item["chunk_text"] for item in chunks["items"]] == expected_chunks
+        facts = await memory_no_llm.list_memory_units(
+            bank_id, document_id=document_id, limit=100, request_context=request_context
+        )
+        assert len(facts["items"]) == len(expected_chunks)
+        assert {fact["chunk_id"] for fact in facts["items"]} == {chunk["chunk_id"] for chunk in chunks["items"]}
+    finally:
+        release_first.set()
+        release_retry.set()
+        release_retry_final.set()
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await memory_no_llm.delete_bank(bank_id, request_context=request_context)

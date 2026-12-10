@@ -178,7 +178,13 @@ are separately identifiable. A rejected or interrupted validation is retained as
 
 Current stable update candidate (source/PR acceptance only, not installation):
 
-- API `1.3.2-fork.1` / Python `1.3.2+fork.1`: exact upstream `v1.3.2`,
+- API `1.3.2-fork.2` / Python `1.3.2+fork.2`: the same upstream
+  `v1.3.2` component plus [the revised overlay](patches/api-1.3.2-fork.2.patch).
+  A delta retain starts every deadlock retry with the complete extraction
+  result. A transaction's concurrent-chunk deduplication cannot cause its
+  retry to delete a committed chunk and its facts. The version introduces
+  no schema, configuration, or layout change.
+- Previous API candidate, preserved for reproduction: API `1.3.2-fork.1` / Python `1.3.2+fork.1`: exact upstream `v1.3.2`,
   `a37f1f3bc7541195ffbb1492b34d957198475698`, plus
   [the component overlay](patches/api-1.3.2-fork.1.patch). The wrapper remains
   at upstream `1.3.2` and accepts the fork's local version. The overlay carries
