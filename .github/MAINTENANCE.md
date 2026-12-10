@@ -178,7 +178,19 @@ are separately identifiable. A rejected or interrupted validation is retained as
 
 Current stable update candidate (source/PR acceptance only, not installation):
 
-- API `1.3.1-fork.2` / Python `1.3.1+fork.2`: exact upstream `v1.3.1`,
+- API `1.3.2-fork.1` / Python `1.3.2+fork.1`: exact upstream `v1.3.2`,
+  `a37f1f3bc7541195ffbb1492b34d957198475698`, plus
+  [the component overlay](patches/api-1.3.2-fork.1.patch). The wrapper remains
+  at upstream `1.3.2` and accepts the fork's local version. The overlay carries
+  forward the retention, provider, refresh and exact-title fixes. Banks with
+  stable chunks enabled retain the existing reuse and fallback paths, including
+  dates on appended content. Other banks use upstream's tail-only append.
+  A full refresh without eligible sources keeps the existing page content;
+  delta retraction continues to remove claims whose source was deleted.
+  All 125 Alembic revisions are byte-identical to `v1.3.1`. No fork revision is
+  added.
+
+- Previous API candidate, preserved for reproduction: API `1.3.1-fork.2` / Python `1.3.1+fork.2`: exact upstream `v1.3.1`,
   `931ace5ed911be6e988ed388f115823eb25109f6`, plus
   [.github/patches/api-1.3.1-fork.2.patch](patches/api-1.3.1-fork.2.patch).
   Extends `1.3.1-fork.1` by layering `from_attachments` onto the fact-extraction
