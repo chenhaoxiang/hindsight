@@ -13,7 +13,7 @@ import time
 import uuid
 from collections import Counter
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, tzinfo
 from typing import TYPE_CHECKING, Any, cast
 
@@ -4655,9 +4655,6 @@ async def _try_delta_retain(
             )
         finally:
             reset_call_metadata(meta_token)
-        extracted_facts = embedded.extracted_facts
-        processed_facts = embedded.processed_facts
-        new_chunk_metadata = embedded.chunks
         usage = usage + embedded.usage
 
         # Database transaction
@@ -4674,9 +4671,12 @@ async def _try_delta_retain(
             """
             nonlocal result_unit_ids
             del log_buffer[log_buffer_pre_db:]
-            for pf in processed_facts:
-                pf.document_id = None
-                pf.chunk_id = None
+            # Dedup rewrites these lists and each fact's causal relations. Rebuild
+            # them from extraction on every write attempt so a rollback cannot
+            # carry the previous attempt's pruning into its retry.
+            extracted_facts = [replace(fact) for fact in embedded.extracted_facts]
+            processed_facts = [replace(fact, document_id=None, chunk_id=None) for fact in embedded.processed_facts]
+            new_chunk_metadata = list(embedded.chunks)
             entity_resolver.discard_pending_stats()
 
             # A store-owned bank's delta is ONE `retain`, scoped to the chunks that moved. It takes
@@ -4873,8 +4873,6 @@ async def _try_delta_retain(
                             staged=staged_reuse,
                         )
                         if operation_id:
-                            from dataclasses import replace
-
                             summary = replace(stable_plan.stats, moved_fact_refs=moved_fact_count)
                             await conn.execute(
                                 f"UPDATE {fq_table('async_operations')} SET result_metadata = "
