@@ -13,7 +13,7 @@ import pytest
 
 from hindsight_api import MemoryEngine, RequestContext
 from hindsight_api.cancellation import OperationCancelledError
-from hindsight_api.config import clear_config_cache
+from hindsight_api.config import clear_config_cache, get_config
 from hindsight_api.engine.llm_interface import ProviderRateLimitResetError
 from hindsight_api.engine.response_models import LLMCallResult, TokenUsage
 from tests.test_consolidation_stale_batch import cross_encoder, embeddings  # noqa: F401 (fixtures)
@@ -188,11 +188,19 @@ async def test_invalid_delta_still_preserves_content_and_pauses(
 
         monkeypatch.setattr(memory._mental_model_refresh_llm_config, "call", malformed_call)
         with pytest.raises(MentalModelRefreshError):
-            await memory._handle_refresh_mental_model({"bank_id": bank, "mental_model_id": model["id"]})
+            await memory.execute_task(
+                {
+                    "type": "refresh_mental_model",
+                    "bank_id": bank,
+                    "mental_model_id": model["id"],
+                    "_retry_count": get_config().worker_max_retries,
+                }
+            )
         after = await memory.get_mental_model(bank, model["id"], detail="full", request_context=request_context)
         for field in ("content", "structured_content", "last_refreshed_at", "last_memory_seen_at"):
             assert after[field] == before[field], field
         assert after["last_refresh_failed_at"] is not None
+        assert await memory._automatic_refresh_paused(bank, model["id"])
         assert after["reflect_response"]["refresh_skipped"] == "delta_ops_failed"
     finally:
         await memory.delete_bank(bank, request_context=request_context)

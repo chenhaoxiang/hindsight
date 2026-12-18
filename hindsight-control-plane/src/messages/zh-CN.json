@@ -743,6 +743,7 @@
       "vectorIndexMaintenance": "向量索引维护",
       "exportDocuments": "导出文档",
       "importDocuments": "导入文档",
+      "deleteDocuments": "批量删除文档",
       "exportBank": "导出记忆库",
       "importBank": "导入记忆库",
       "cloneBank": "克隆记忆库",

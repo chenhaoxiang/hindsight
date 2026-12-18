@@ -743,6 +743,7 @@
       "vectorIndexMaintenance": "ベクトルインデックスのメンテナンス",
       "exportDocuments": "ドキュメントのエクスポート",
       "importDocuments": "ドキュメントのインポート",
+      "deleteDocuments": "ドキュメントの一括削除",
       "exportBank": "バンクのエクスポート",
       "importBank": "バンクのインポート",
       "cloneBank": "バンクの複製",

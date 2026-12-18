@@ -341,6 +341,71 @@ else:
 PATCH_SCRIPT
 fi
 
+# Patch ApiClient to accept a caller-supplied rest_client (#6498).
+# The generated ApiClient always builds its own aiohttp RESTClientObject. Callers that run on
+# event loops they don't own (asyncio.run per call, short-lived worker threads) can't always
+# close it, and aiohttp logs "Unclosed client session" at ERROR when the session is dropped.
+# Letting them pass their own transport (e.g. httpx-backed) fixes that without moving the
+# generator off aiohttp, which we chose for speed (#4318). The library closes only the
+# rest client it created; a caller's client stays the caller's to close.
+echo "Patching api_client.py to accept a caller-supplied rest_client..."
+python3 << PATCH_API_CLIENT_SCRIPT
+api_client_file = "$PYTHON_CLIENT_DIR/hindsight_client_api/api_client.py"
+
+with open(api_client_file, 'r') as f:
+    content = f.read()
+
+replacements = [
+    (
+        '''    :param cookie: a cookie to include in the header when making calls
+        to the API
+    """''',
+        '''    :param cookie: a cookie to include in the header when making calls
+        to the API
+    :param rest_client: optional transport to send requests with, instead of
+        the built-in aiohttp \`\`rest.RESTClientObject\`\`. It must provide
+        \`\`async request(method, url, headers=None, body=None, post_params=None,
+        _request_timeout=None)\`\` returning an object shaped like
+        \`\`rest.RESTResponse\`\` (\`\`status\`\`, \`\`reason\`\`, \`\`data\`\`, \`\`async read()\`\`,
+        \`\`getheader(name, default=None)\`\`, \`\`getheaders()\`\`), and
+        \`\`async close()\`\`. A client passed here belongs to the caller:
+        \`\`close()\`\` and \`\`async with\`\` do not close it. The built-in client,
+        created when this is omitted, is closed as before.
+    """''',
+    ),
+    (
+        '''        header_value=None,
+        cookie=None
+    ) -> None:''',
+        '''        header_value=None,
+        cookie=None,
+        rest_client=None,
+    ) -> None:''',
+    ),
+    (
+        '''        self.rest_client = rest.RESTClientObject(configuration)''',
+        '''        # Close only what we created: a caller's rest_client is theirs to close (#6498).
+        self._owns_rest_client = rest_client is None
+        self.rest_client = rest_client if rest_client is not None else rest.RESTClientObject(configuration)''',
+    ),
+    (
+        '''    async def close(self):
+        await self.rest_client.close()''',
+        '''    async def close(self):
+        if self._owns_rest_client:
+            await self.rest_client.close()''',
+    ),
+]
+for old, new in replacements:
+    if content.count(old) != 1:
+        raise SystemExit(f"Could not find expected pattern in api_client.py: {old[:60]!r}")
+    content = content.replace(old, new)
+
+with open(api_client_file, 'w') as f:
+    f.write(content)
+print("  ✓ api_client.py patched successfully")
+PATCH_API_CLIENT_SCRIPT
+
 # Patch content models in Python SDK to support deserializing and serializing block dicts
 echo "Patching content models in Python client..."
 python3 << PATCH_CONTENT_SCRIPT
@@ -466,6 +531,55 @@ for old, (new, new_mod, old_mod) in renamed.items():
 print("  ✓ aliases added")
 PATCH_ALIASES_SCRIPT
 
+# The server only ever adds enum values, so an older client must accept ones it
+# doesn't know (#6862). Drop the generated "must be one of enum values" validators
+# (the field stays a str), and let the named str Enums take an unknown value too.
+echo "Opening enums in Python client..."
+python3 - "$PYTHON_CLIENT_DIR/hindsight_client_api/models" << 'PATCH_ENUMS_SCRIPT'
+import re
+import sys
+from pathlib import Path
+
+validator = re.compile(
+    r"    @field_validator\('[^']+'\)\n    def \w+_validate_enum\(cls, value\):\n.*?\n        return value\n\n",
+    re.S,
+)
+missing = '''
+    @classmethod
+    def _missing_(cls, value):
+        """Accept a value added on the server after this client was built."""
+        if not isinstance(value, str):
+            return None
+        member = str.__new__(cls, value)
+        member._name_ = value.upper()
+        member._value_ = value
+        return member
+'''
+# Same for a union (e.g. a tag group) whose shape is newer than the client: keep
+# the raw JSON as actual_instance instead of failing the whole response. Set it
+# in __dict__ so the "must be one of the known types" assignment check is skipped.
+no_match = re.compile(
+    r'            # no match\n            raise ValueError\("No match found when deserializing the JSON string into \w+ with (?:any|one)Of[^\n]*\n'
+)
+keep_raw = (
+    "            # no match: a shape added after this client was built, keep it as raw JSON\n"
+    '            instance.__dict__["actual_instance"] = json.loads(json_str)\n'
+    "            return instance\n"
+)
+for f in Path(sys.argv[1]).glob("*.py"):
+    src = f.read_text()
+    new = no_match.sub(keep_raw, validator.sub("", src))
+    if "No match found when deserializing" in new:
+        raise SystemExit(f"union no-match left in {f.name}: generator template changed")
+    if "(str, Enum):" in new and "_missing_" not in new:
+        new = new.replace("\n    @classmethod\n    def from_json", missing + "\n    @classmethod\n    def from_json", 1)
+    if "must be one of enum values" in new:
+        raise SystemExit(f"enum validator left in {f.name}: generator template changed")
+    if new != src:
+        f.write_text(new)
+print("  ✓ enums and unions opened")
+PATCH_ENUMS_SCRIPT
+
 echo "✓ Python client generated at $PYTHON_CLIENT_DIR"
 echo ""
 
@@ -553,6 +667,7 @@ else
     [ -f "null_test.go" ] && cp null_test.go "$TEMP_DIR/"
     [ -f "trace_test.go" ] && cp trace_test.go "$TEMP_DIR/"
     [ -f "content_marshal_test.go" ] && cp content_marshal_test.go "$TEMP_DIR/"
+    [ -f "unknown_values_test.go" ] && cp unknown_values_test.go "$TEMP_DIR/"
     [ -f "hindsight_client.go" ] && cp hindsight_client.go "$TEMP_DIR/"
     # go.mod/go.sum are maintained, not regenerated: a fresh `go mod tidy`
     # resolves unpinned deps (e.g. testify, pulled in by the maintained tests)
@@ -582,7 +697,8 @@ else
         --package-name hindsight \
         --git-user-id vectorize-io \
         --git-repo-id hindsight/hindsight-clients/go \
-        --global-property apiDocs=false,apiTests=false,modelDocs=false,modelTests=false
+        --global-property apiDocs=false,apiTests=false,modelDocs=false,modelTests=false \
+        --additional-properties useOneOfDiscriminatorLookup=true
 
     # Remove OpenAPI Generator boilerplate files
     echo "Removing boilerplate files..."
@@ -595,6 +711,7 @@ else
     [ -f "$TEMP_DIR/null_test.go" ] && mv "$TEMP_DIR/null_test.go" .
     [ -f "$TEMP_DIR/trace_test.go" ] && mv "$TEMP_DIR/trace_test.go" .
     [ -f "$TEMP_DIR/content_marshal_test.go" ] && mv "$TEMP_DIR/content_marshal_test.go" .
+    [ -f "$TEMP_DIR/unknown_values_test.go" ] && mv "$TEMP_DIR/unknown_values_test.go" .
     [ -f "$TEMP_DIR/hindsight_client.go" ] && mv "$TEMP_DIR/hindsight_client.go" .
     # Overwrites the generator-emitted go.mod/go.sum with the maintained ones.
     [ -f "$TEMP_DIR/go.mod" ] && mv "$TEMP_DIR/go.mod" .
@@ -636,13 +753,46 @@ else
         fi
     done
 
-    # Fix known generator issue: a file that names os.X (os.File for multipart uploads,
-    # os.Getenv in a client) does not always get the "os" import. Patch every generated
-    # file that needs it, not one known name: the generator decides per file which
-    # operations land there (api_files.go, api_knowledge_banks.go, api_pages.go, ...).
-    for f in *.go; do
+    # Same reason for enum values (#6862): a named enum's UnmarshalJSON rejects a
+    # value the server added after this client was built. Keep it instead;
+    # IsValid() still tells a caller whether the value is one it knows.
+    for f in model_*.go; do
         [ -e "$f" ] || continue
-        if grep -qE '\bos\.' "$f" && ! grep -qE '^[[:space:]]*"os"$' "$f"; then
+        perl -0pi -e 's/return fmt\.Errorf\("%\+v is not a valid \w+", value\)/*v = enumTypeValue\n\treturn nil/g' "$f"
+    done
+
+    # And for a union (e.g. a tag group) whose shape is newer than the client:
+    # instead of failing the whole response, keep the JSON in a new Raw field and
+    # write it back out unchanged, so a read-modify-write doesn't drop it. Raw is a
+    # pointer so the struct stays comparable with ==, as callers may rely on.
+    for f in model_*.go; do
+        [ -e "$f" ] || continue
+        perl -0pi -e '
+            if (/data failed to match schemas in (?:any|one)Of\((\w+)\)/) {
+                my $n = $1;
+                s/(type \Q$n\E struct \{\n(?:\t[^\n]*\n)*?)\}/$1\t\/\/ Raw holds a shape added on the server after this client was built.\n\tRaw *json.RawMessage\n}/;
+                s/^(\t+)return fmt\.Errorf\("data failed to match schemas in (?:any|one)Of\(\w+\)"\)/$1raw := append(json.RawMessage(nil), data...)\n$1dst.Raw = &raw\n$1return nil/m;
+                s/^\treturn nil, nil \/\/ no data in ((?:any|one)Of) schemas/\tif src.Raw != nil {\n\t\treturn *src.Raw, nil\n\t}\n\n\treturn nil, nil \/\/ no data in $1 schemas/m;
+                s/\t"fmt"\n// unless /fmt\./;
+            }' "$f"
+    done
+    # A union read by its discriminator (useOneOfDiscriminatorLookup, e.g. a session turn by role)
+    # never calls the validator its template still imports, and Go refuses an unused import.
+    for f in model_*.go; do
+        [ -e "$f" ] || continue
+        if grep -q '"gopkg.in/validator.v2"' "$f" && ! grep -q 'validator\.[A-Z]' "$f"; then
+            perl -0pi -e 's/\t"gopkg\.in\/validator\.v2"\n//' "$f"
+        fi
+    done
+    # Fail loudly if a generator upgrade changed the code these patterns expect.
+    if grep -lE 'is not a valid \w+", value\)|data failed to match schemas' model_*.go; then
+        echo "❌ Error: Go enum/union patch no longer matches the generated code (see files above)"
+        exit 1
+    fi
+
+    # Fix known generator issue: an API with file uploads uses os.File but the generator omits the "os" import
+    for f in api_*.go; do
+        if grep -q 'os\.File' "$f" && ! grep -q '"os"' "$f"; then
             echo "Patching $f: adding missing 'os' import..."
             sed -i.bak 's|"net/url"|"net/url"\n\t"os"|' "$f"
             rm -f "$f.bak"
