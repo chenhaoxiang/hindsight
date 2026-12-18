@@ -996,7 +996,7 @@ index a2aa2046b..cb8ecc0ce 100644
          self, *, conn, fq_table, bank_id: str, document_id: str, chunk_indices: list[int] | None = None
      ) -> list[ExistingChunk]:
 diff --git a/hindsight-api-slim/hindsight_api/engine/memory_engine.py b/hindsight-api-slim/hindsight_api/engine/memory_engine.py
-index e49ef317d..f182b94ed 100644
+index e49ef317d..43141b707 100644
 --- a/hindsight-api-slim/hindsight_api/engine/memory_engine.py
 +++ b/hindsight-api-slim/hindsight_api/engine/memory_engine.py
 @@ -28,7 +28,7 @@ import uuid
@@ -1276,7 +1276,7 @@ index e49ef317d..f182b94ed 100644
              return _finish(
                  effective_mode=effective_mode,
                  mode_fallback_reason=mode_fallback_reason,
-@@ -22442,12 +22516,16 @@ class MemoryEngine(MemoryEngineInterface):
+@@ -22442,12 +22516,17 @@ class MemoryEngine(MemoryEngineInterface):
          """Doc-level hybrid search over a bank's pages.
  
          Fuses a full-text (BM25) match over the page name + content with vector
@@ -1289,14 +1289,15 @@ index e49ef317d..f182b94ed 100644
          answers) and a short content snippet. Folders are excluded.
  
 -        ``score`` is normalized to ``0..1``, where 1.0 is the best a page can do
-+        Case-insensitive full-title matches come first with score 1.0; the title is
-+        not tokenized, so Chinese titles and punctuation work without a text index.
-+        Other pages retain the existing rank-fusion score, normalized to ``0..1``,
-+        where 1.0 is the best a non-exact page can do
++        Case-insensitive full-title matches come first with ``scores.final = 1.0``
++        when no ``min_scores.semantic`` / ``min_scores.keyword`` floor is set; the
++        title is not tokenized, so Chinese titles and punctuation work without a
++        text index. Other pages retain the existing rank-fusion score, normalized to
++        ``0..1``, where 1.0 is the best a non-exact page can do
          on this query: every arm at rank 1. It is a *rank* score, not a relevance
          one — it says where a page placed, never how well it matched, so it is
          only meaningful against the other results for the same query. A one-arm
-@@ -22547,23 +22625,68 @@ class MemoryEngine(MemoryEngineInterface):
+@@ -22547,23 +22626,68 @@ class MemoryEngine(MemoryEngineInterface):
  
          from .retain import embedding_utils
  
@@ -1986,7 +1987,7 @@ index 7fce8a17e..5c40f074a 100644
  
              batch_requests.append(BatchRequest(custom_id=custom_id, body=request_body))
 diff --git a/hindsight-api-slim/hindsight_api/engine/retain/orchestrator.py b/hindsight-api-slim/hindsight_api/engine/retain/orchestrator.py
-index 84363a78a..f845a5703 100644
+index 84363a78a..f2ede1e08 100644
 --- a/hindsight-api-slim/hindsight_api/engine/retain/orchestrator.py
 +++ b/hindsight-api-slim/hindsight_api/engine/retain/orchestrator.py
 @@ -13,7 +13,7 @@ import time
@@ -2227,22 +2228,24 @@ index 84363a78a..f845a5703 100644
      document_body_hash: str | None = None,
      append_base_hash: str | None = None,
      append_split: "_AppendSplit | None" = None,
-@@ -4311,6 +4406,14 @@ async def _try_delta_retain(
+@@ -4311,6 +4406,16 @@ async def _try_delta_retain(
  
      _delta_store = _get_memories_delta()
      _store_owned_delta = _delta_store.store_owned_for(bank_id)
++    _first_delta_content = contents_dicts[0].get("content") if single_input else None
 +    stable_enabled = (
 +        bool(getattr(config, "retain_stable_chunks", False))
 +        and config.store_document_text
 +        and single_input
 +        and full_document_body is None  # Never complete a whole plan inside a greedy slice.
++        and not (isinstance(_first_delta_content, str) and reads_whole_document(config, _first_delta_content))
 +        and not _store_owned_delta
 +        and _delta_store.supports_stable_chunk_reuse(pool)
 +    )
  
      # Need a single document_id
      effective_doc_id = document_id
-@@ -4331,7 +4434,7 @@ async def _try_delta_retain(
+@@ -4331,7 +4436,7 @@ async def _try_delta_retain(
      # document's record in one read; that answers here when no text is wanted (the prefetch
      # deliberately carries no bodies, so an append still reads its own). Absent from the prefetch
      # means the document does not exist — an answer, not a miss to retry.
@@ -2251,7 +2254,7 @@ index 84363a78a..f845a5703 100644
          # May be the in-flight read rather than its result -- see where it is started. Resolved
          # here, which is the first point that actually needs it.
          if isinstance(document_prefetch, asyncio.Task):
-@@ -4348,7 +4451,7 @@ async def _try_delta_retain(
+@@ -4348,7 +4453,7 @@ async def _try_delta_retain(
              fq_table=fq_table,
              bank_id=bank_id,
              document_id=effective_doc_id,
@@ -2260,7 +2263,7 @@ index 84363a78a..f845a5703 100644
          )
      doc_hash_at_load = state.content_hash
      # The document's tags before this retain rewrites them: a survivor's tag the document did not
-@@ -4388,6 +4491,40 @@ async def _try_delta_retain(
+@@ -4388,6 +4493,40 @@ async def _try_delta_retain(
      # like with like. It is None for an append, whose complete body is the already-prepended
      # `contents` — see the gate in `retain_batch`.
      step_start = time.perf_counter()
@@ -2301,7 +2304,7 @@ index 84363a78a..f845a5703 100644
      #
      # An append whose stored chunks can be read keeps them as they are and re-cuts only the last
      # one together with the new text (#7212). Re-cutting the whole body instead let any change to
-@@ -4396,10 +4533,12 @@ async def _try_delta_retain(
+@@ -4396,10 +4535,12 @@ async def _try_delta_retain(
          await _frozen_append_chunks(
              _delta_store, pool, bank_id, effective_doc_id, existing_chunks, append_split, config
          )
@@ -2316,7 +2319,7 @@ index 84363a78a..f845a5703 100644
          new_chunks_with_contents = frozen.texts
      else:
          _diff_contents = [RetainContent(content=delta_full_body)] if delta_full_body is not None else contents
-@@ -4431,12 +4570,20 @@ async def _try_delta_retain(
+@@ -4431,12 +4572,20 @@ async def _try_delta_retain(
      changed_indices = diff.changed
      new_indices = diff.new
      removed_indices = diff.removed
@@ -2343,7 +2346,7 @@ index 84363a78a..f845a5703 100644
  
      # A frozen append with no unchanged chunk is a one-chunk document: its plan is still exactly
      # "re-cut the last chunk with the new text", so it stays on delta and keeps that chunk's date.
-@@ -4484,6 +4631,8 @@ async def _try_delta_retain(
+@@ -4484,6 +4633,8 @@ async def _try_delta_retain(
      # probe matches this same hash and skips the committed chunks, resuming the interrupted retain
      # slice by slice on the very path that wrote the partial copy.
      if chunks_to_process and document_body_hash is not None and doc_hash_at_load == document_body_hash:
@@ -2352,7 +2355,7 @@ index 84363a78a..f845a5703 100644
          log_buffer.append(
              f"[delta] Document {effective_doc_id} is a partially written copy of this body — "
              f"resuming slice by slice instead of extracting {len(chunks_to_process)} chunks at once"
-@@ -4619,8 +4768,12 @@ async def _try_delta_retain(
+@@ -4619,8 +4770,12 @@ async def _try_delta_retain(
      # compare-and-set that ADVANCES the document, so it has no way to commit facts while leaving the
      # document at its base -- and since it never leaves a document half-written, a retry never
      # inherits a predecessor's unwritten chunks either.
@@ -2366,7 +2369,7 @@ index 84363a78a..f845a5703 100644
      )
      all_unit_ids: list[list[str]] = []
      usage = TokenUsage()
-@@ -4638,7 +4791,10 @@ async def _try_delta_retain(
+@@ -4638,7 +4793,10 @@ async def _try_delta_retain(
          # to it (a document accrues one trace per full/delta retain).
          from ..llm_trace import reset_call_metadata, set_call_metadata
  
@@ -2378,7 +2381,7 @@ index 84363a78a..f845a5703 100644
          try:
              embedded = await _extract_and_embed(
                  delta_contents,
-@@ -4658,9 +4814,6 @@ async def _try_delta_retain(
+@@ -4658,9 +4816,6 @@ async def _try_delta_retain(
              )
          finally:
              reset_call_metadata(meta_token)
@@ -2388,7 +2391,7 @@ index 84363a78a..f845a5703 100644
          usage = usage + embedded.usage
  
          # Database transaction
-@@ -4677,9 +4830,12 @@ async def _try_delta_retain(
+@@ -4677,9 +4832,12 @@ async def _try_delta_retain(
              """
              nonlocal result_unit_ids
              del log_buffer[log_buffer_pre_db:]
@@ -2404,7 +2407,7 @@ index 84363a78a..f845a5703 100644
              entity_resolver.discard_pending_stats()
  
              # A store-owned bank's delta is ONE `retain`, scoped to the chunks that moved. It takes
-@@ -4742,51 +4898,67 @@ async def _try_delta_retain(
+@@ -4742,51 +4900,67 @@ async def _try_delta_retain(
                          # an append) verifies the base this content was built on.
                          return False
  
@@ -2514,7 +2517,7 @@ index 84363a78a..f845a5703 100644
                      kept_indices = {delta_chunk_map.get(i, i) for i in already_stored}
  
                      # Update document metadata (no delete). Only the final batch moves the document to
-@@ -4832,12 +5004,16 @@ async def _try_delta_retain(
+@@ -4832,12 +5006,16 @@ async def _try_delta_retain(
  
                      # Delete changed and removed chunks (cascades to memory_units and links)
                      step_start = time.perf_counter()
@@ -2537,7 +2540,7 @@ index 84363a78a..f845a5703 100644
                      invalidated_obs = await chunk_storage.delete_chunks_by_ids(
                          conn, chunks_to_delete, bank_id, ops=pool.ops
                      )
-@@ -4848,6 +5024,25 @@ async def _try_delta_retain(
+@@ -4848,6 +5026,25 @@ async def _try_delta_retain(
                          f"in {time.perf_counter() - step_start:.3f}s"
                      )
  
@@ -2563,7 +2566,7 @@ index 84363a78a..f845a5703 100644
                      if is_final:
                          # Changed/removed units were deleted above. Sync unchanged
                          # survivors; new/changed units inserted below already carry
-@@ -4970,6 +5165,9 @@ async def _try_delta_retain(
+@@ -4970,6 +5167,9 @@ async def _try_delta_retain(
          processed_tokens += _count_delta_content_tokens(delta_contents)
          all_unit_ids.extend(result_unit_ids)
      await _record_retain_document_outcome(pool, bank_id, effective_doc_id, sum(len(ids) for ids in all_unit_ids))

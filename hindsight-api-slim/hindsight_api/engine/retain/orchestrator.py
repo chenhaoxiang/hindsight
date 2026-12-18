@@ -4406,11 +4406,13 @@ async def _try_delta_retain(
 
     _delta_store = _get_memories_delta()
     _store_owned_delta = _delta_store.store_owned_for(bank_id)
+    _first_delta_content = contents_dicts[0].get("content") if single_input else None
     stable_enabled = (
         bool(getattr(config, "retain_stable_chunks", False))
         and config.store_document_text
         and single_input
         and full_document_body is None  # Never complete a whole plan inside a greedy slice.
+        and not (isinstance(_first_delta_content, str) and reads_whole_document(config, _first_delta_content))
         and not _store_owned_delta
         and _delta_store.supports_stable_chunk_reuse(pool)
     )

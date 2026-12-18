@@ -743,6 +743,7 @@
       "vectorIndexMaintenance": "向量索引維護",
       "exportDocuments": "匯出文件",
       "importDocuments": "匯入文件",
+      "deleteDocuments": "批量刪除文件",
       "exportBank": "匯出記憶庫",
       "importBank": "匯入記憶庫",
       "cloneBank": "複製記憶庫",

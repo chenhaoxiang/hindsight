@@ -743,6 +743,7 @@
       "vectorIndexMaintenance": "Maintenance de l'index vectoriel",
       "exportDocuments": "Exporter les documents",
       "importDocuments": "Importer les documents",
+      "deleteDocuments": "Suppression de documents",
       "exportBank": "Exporter la banque",
       "importBank": "Importer la banque",
       "cloneBank": "Cloner la banque",

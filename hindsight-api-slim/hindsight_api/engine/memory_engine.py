@@ -22522,10 +22522,11 @@ class MemoryEngine(MemoryEngineInterface):
         ranked by fused score, each with its ``source_query`` (the question it
         answers) and a short content snippet. Folders are excluded.
 
-        Case-insensitive full-title matches come first with score 1.0; the title is
-        not tokenized, so Chinese titles and punctuation work without a text index.
-        Other pages retain the existing rank-fusion score, normalized to ``0..1``,
-        where 1.0 is the best a non-exact page can do
+        Case-insensitive full-title matches come first with ``scores.final = 1.0``
+        when no ``min_scores.semantic`` / ``min_scores.keyword`` floor is set; the
+        title is not tokenized, so Chinese titles and punctuation work without a
+        text index. Other pages retain the existing rank-fusion score, normalized to
+        ``0..1``, where 1.0 is the best a non-exact page can do
         on this query: every arm at rank 1. It is a *rank* score, not a relevance
         one — it says where a page placed, never how well it matched, so it is
         only meaningful against the other results for the same query. A one-arm
