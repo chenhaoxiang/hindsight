@@ -22,7 +22,7 @@ async def test_exact_title_precedes_hybrid_ranking_and_respects_tags(client, ban
     assert hit.name == title
     assert hit.source_query == "Fixture scope?"
     assert hit.snippet == "No content yet."
-    assert hit.score == 1.0
+    assert hit.scores.final == 1.0
     assert hit.mental_model_id == page.mental_model_id
     assert hit.updated_at is not None
     filtered = await client.knowledge_base.search_knowledge_base(

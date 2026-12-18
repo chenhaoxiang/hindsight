@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy.engine import make_url
 
 from hindsight_api import MemoryEngine, RequestContext
+from hindsight_api.api.http import PageSearchResult
 from hindsight_api.engine.memories.base import KnowledgePageMatch
 from hindsight_api.engine.memory_engine import PageTagFilter
 from hindsight_api.engine.retain import embedding_utils
@@ -52,7 +53,8 @@ async def test_exact_title_works_without_either_hybrid_arm(
         assert hits[0]["mental_model_id"] == page["mental_model_id"]
         assert hits[0]["source_query"] == "Fixture scope?"
         assert hits[0]["snippet"] == "Fixture body."
-        assert hits[0]["score"] == 1.0
+        assert hits[0]["scores"] == {"final": 1.0, "semantic": None, "keyword": None}
+        assert PageSearchResult(**hits[0]).scores.final == 1.0
         # With a one-result budget an identity hit does not call embeddings at all.
         embed.side_effect = AssertionError("exact-only search must not embed")
         assert await memory.search_pages(bank, title, limit=1, request_context=request_context) == hits
@@ -112,7 +114,7 @@ async def test_exact_title_snippet_keeps_multibyte_boundary_on_sql_ascii(
             hits = await memory.search_pages(bank, page["name"], limit=1, request_context=request_context)
             assert [hit["id"] for hit in hits] == [page["id"]]
             assert hits[0]["snippet"] == "a" * 279 + "作"
-            assert hits[0]["score"] == 1.0
+            assert hits[0]["scores"] == {"final": 1.0, "semantic": None, "keyword": None}
             embed.assert_not_awaited()
         finally:
             await _teardown_memory_engine(memory)
@@ -217,7 +219,7 @@ async def test_store_owned_candidate_cut_cannot_hide_an_exact_title(
             scoped.setattr("hindsight_api.engine.memories.get_memories", lambda: store)
             hits = await memory.search_pages(bank, "Exact store title", limit=2, request_context=request_context)
         assert [hit["id"] for hit in hits] == ([exact["id"]] if empty_index else [exact["id"], other["id"]])
-        assert hits[0]["score"] == 1.0
+        assert hits[0]["scores"]["final"] == 1.0
     finally:
         await memory.delete_bank(bank, request_context=request_context)
 
@@ -246,7 +248,7 @@ async def test_exact_hits_are_deduplicated_before_unchanged_hybrid_order(
         hits = await memory.search_pages(bank, "Fixture title", limit=2, request_context=request_context)
         assert [hit["id"] for hit in hits] == [exact["id"], other["id"]]
         assert len({hit["id"] for hit in hits}) == 2
-        assert hits[0]["score"] == 1.0
-        assert 0 < hits[1]["score"] <= 1.0
+        assert hits[0]["scores"]["final"] == 1.0
+        assert 0 < hits[1]["scores"]["final"] <= 1.0
     finally:
         await memory.delete_bank(bank, request_context=request_context)

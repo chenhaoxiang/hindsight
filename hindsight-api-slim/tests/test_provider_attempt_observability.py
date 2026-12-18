@@ -1,4 +1,4 @@
-"""Recovered provider errors stay visible without adding rows or leaking payloads."""
+"""Recovered provider errors stay visible in provider_attempts without leaking payloads."""
 
 import asyncio
 import json
@@ -46,8 +46,9 @@ async def test_recovered_408_is_visible_inside_one_successful_logical_trace(regi
         result = await llm.call(messages=[{"role": "user", "content": "fixture"}], scope="mental_model_delta_ops")
         assert result.content == "fixture answer"
         assert create.await_count == 2
-        assert len(registered_recorder.records) == 1
-        record = registered_recorder.records[0]
+        assert len(registered_recorder.records) == 2
+        retried, record = registered_recorder.records
+        assert retried.status == "error" and retried.output_tokens is None
         assert record.status == "success"
         attempts = record.llm_info["provider_attempts"]
         assert attempts["total"] == 2 and attempts["omitted"] == 0
@@ -173,8 +174,10 @@ async def test_attempts_survive_real_sdk_http_transport(registered_recorder) -> 
         try:
             result = await llm.call(messages=[{"role": "user", "content": "fixture"}], scope="fixture-http")
             assert result.content == "fixture response" and calls == 2
-            assert len(registered_recorder.records) == 1
-            record = registered_recorder.records[0]
+            assert len(registered_recorder.records) == 2
+            retried, record = registered_recorder.records
+            assert retried.status == "error" and retried.input_tokens is None and retried.output_tokens is None
+            assert record.status == "success"
             assert record.input_tokens == 10 and record.output_tokens == 5 and record.thoughts_tokens == 1
             attempts = record.llm_info["provider_attempts"]["records"]
             assert [(attempt["http_status"], attempt["request_id"]) for attempt in attempts] == [

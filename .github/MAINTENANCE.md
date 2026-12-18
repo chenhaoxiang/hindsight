@@ -178,7 +178,17 @@ are separately identifiable. A rejected or interrupted validation is retained as
 
 Current stable update candidate (source/PR acceptance only, not installation):
 
-- API `1.3.2-fork.2` / Python `1.3.2+fork.2`: the same upstream
+- API `1.3.3-fork.1` / Python `1.3.3+fork.1`: exact upstream `v1.3.3`,
+  `b4d4232574d8c9065118b011e4aab92bb3ea6131`, plus
+  [the component overlay](patches/api-1.3.3-fork.1.patch). The wrapper remains
+  at upstream `1.3.3` and accepts the fork's local version. The overlay carries
+  forward the retention (stable chunks, concurrent-chunk deadlock retry, append
+  dating, text-only attachment schema), provider retry/attempt observability,
+  reranker input budget, page-refresh capacity/transient pause protection (adapted
+  to upstream's `_pause_automatic_refresh` split) and scoped exact-title search.
+  All 130 upstream Alembic revisions are preserved byte-for-byte; no fork
+  revision is added.
+- Previous API candidate, preserved for reproduction: API `1.3.2-fork.2` / Python `1.3.2+fork.2`: the same upstream
   `v1.3.2` component plus [the revised overlay](patches/api-1.3.2-fork.2.patch).
   A delta retain starts every deadlock retry with the complete extraction
   result. A transaction's concurrent-chunk deduplication cannot cause its
@@ -288,6 +298,17 @@ overlay adds no schema revision:
 2. `c0a5f7e2d913`: cancels payloadless pending consolidation operations.
 3. `d4f8b2e6a1c9`: adds nullable `consolidation_outage_failures` and
    `consolidation_outage_at` columns to `memory_units` and `invalidated_memory_units`.
+
+Upstream `v1.3.2` added no Alembic revision (125 revision files total).
+Upstream `v1.3.3` adds five PostgreSQL/Oracle revisions (130 revision files total);
+the fork overlay adds no schema revision:
+
+1. `f3a9c2d7e4b1`: creates `sessions` and `session_moments` tables for live sessions.
+2. `b5d1e8a3c7f2`: creates `session_turns` table.
+3. `c7e2a9d4f1b3`: adds `message_id` to `session_turns` and drops `sessions.seen_ids`.
+4. `d8f3b1a6c2e9`: renames session verdict keys in `sessions` and `session_moments`.
+5. `987888d4c7fa`: adds nullable `view_of TEXT` column to `kb_passages` and
+   `kb_staged_passages` (catalog-only on PostgreSQL).
 
 API startup normally applies upstream migrations:
 installation therefore requires the normal backup/migration/rollback planning rather than

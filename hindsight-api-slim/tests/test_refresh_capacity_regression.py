@@ -82,6 +82,7 @@ async def test_responses_invalid_value_does_not_retry() -> None:
 )
 async def test_capacity_timeout_never_pauses_automatic_refresh(stage: str, paused: bool) -> None:
     memory = object.__new__(MemoryEngine)
+    memory._pause_automatic_refresh = AsyncMock()
     memory._record_mental_model_refresh_failure = AsyncMock()
     await memory.on_task_wall_timeout(
         {"type": "refresh_mental_model", "bank_id": "fixture-bank", "mental_model_id": "fixture-page"},
@@ -89,7 +90,8 @@ async def test_capacity_timeout_never_pauses_automatic_refresh(stage: str, pause
         "fixture timeout",
         stage,
     )
-    assert memory._record_mental_model_refresh_failure.await_args.kwargs["pause_automatic"] is paused
+    assert memory._pause_automatic_refresh.await_count == int(paused)
+    memory._record_mental_model_refresh_failure.assert_awaited_once()
 
 
 @pytest.mark.asyncio
