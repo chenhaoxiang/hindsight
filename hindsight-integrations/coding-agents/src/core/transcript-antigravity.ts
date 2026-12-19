@@ -1,6 +1,6 @@
 import type { TransportTurn } from "./chat";
 import { readJsonl } from "./jsonl";
-import { stripInjectedMemory } from "./transcript-util";
+import { stripInjectedMemory, toolTurn } from "./transcript-util";
 
 /** agy wraps each prompt as `<USER_REQUEST>…</USER_REQUEST>` plus an `<ADDITIONAL_METADATA>` block
  * (local time and the like); keep only the request so recall and retain see what the user typed (#5791). */
@@ -9,6 +9,66 @@ function unwrapUserRequest(text: string): string {
   return request
     ? request[1]
     : text.replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/g, "");
+}
+
+/** Antigravity transcripts serialize tool argument values as JSON-encoded strings (for example
+ * `ToolName: "\"hindsight_recall\""` or `Arguments: "{\"query\":\"...\"}"`). Decode structured
+ * values defensively and fall back to the original string on malformed input. */
+function parseAntigravityArgValue(raw: unknown): unknown {
+  if (typeof raw !== "string") return raw;
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+    (trimmed.startsWith("[") && trimmed.endsWith("]"))
+  ) {
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      return raw;
+    }
+  }
+  return raw;
+}
+
+/** Normalize an Antigravity `PLANNER_RESPONSE.tool_calls[]` entry into a tool name + decoded input
+ * object, unwrapping lazy MCP invocations (`call_mcp_tool`) to the inner MCP tool name/arguments so
+ * retain and `usage.jsonl` observe actual `hindsight_*` calls. */
+function unwrapAntigravityToolCall(
+  tc: unknown
+): { name: string; input: Record<string, unknown> } | null {
+  if (!tc || typeof tc !== "object") return null;
+  const rec = tc as { name?: unknown; args?: unknown };
+  if (typeof rec.name !== "string" || !rec.name.trim()) return null;
+  const name = rec.name.trim();
+  const rawArgs =
+    rec.args && typeof rec.args === "object" && !Array.isArray(rec.args)
+      ? (rec.args as Record<string, unknown>)
+      : {};
+  if (name === "call_mcp_tool") {
+    const innerName = parseAntigravityArgValue(
+      rawArgs.ToolName ?? rawArgs.toolName ?? rawArgs.tool_name
+    );
+    const innerArgs = parseAntigravityArgValue(rawArgs.Arguments ?? rawArgs.arguments);
+    if (typeof innerName === "string" && innerName.trim()) {
+      return {
+        name: innerName.trim(),
+        input:
+          innerArgs && typeof innerArgs === "object" && !Array.isArray(innerArgs)
+            ? (innerArgs as Record<string, unknown>)
+            : {},
+      };
+    }
+  }
+  const decoded: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(rawArgs)) {
+    const val = parseAntigravityArgValue(v);
+    decoded[k] = val;
+    const low = k.toLowerCase();
+    if (low !== k && !(low in decoded)) decoded[low] = val;
+  }
+  return { name, input: decoded };
 }
 
 /** Read Antigravity's transcript JSONL defensively. The documented hook contract guarantees only
@@ -25,6 +85,8 @@ export function readAntigravityTranscript(path: string | undefined): TransportTu
         text?: string;
         message?: { role?: string; content?: string; text?: string };
         timestamp?: string;
+        created_at?: string;
+        tool_calls?: unknown[];
       };
       const role = event.role ?? event.message?.role ?? event.type;
       const normalizedRole =
@@ -33,6 +95,7 @@ export function readAntigravityTranscript(path: string | undefined): TransportTu
           : role === "assistant" || role === "model" || role === "PLANNER_RESPONSE"
             ? "assistant"
             : undefined;
+      const ts = event.timestamp ?? event.created_at;
       const content = event.content ?? event.text ?? event.message?.content ?? event.message?.text;
       const text = typeof content === "string" ? stripInjectedMemory(content) : "";
       const clean = (normalizedRole === "user" ? unwrapUserRequest(text) : text).trim();
@@ -40,8 +103,18 @@ export function readAntigravityTranscript(path: string | undefined): TransportTu
         turns.push({
           role: normalizedRole,
           content: clean,
-          ...(event.timestamp ? { timestamp: event.timestamp } : {}),
+          ...(ts ? { timestamp: ts } : {}),
         });
+      }
+      if (normalizedRole === "assistant" && Array.isArray(event.tool_calls)) {
+        for (const tc of event.tool_calls) {
+          const unwrapped = unwrapAntigravityToolCall(tc);
+          if (!unwrapped) continue;
+          turns.push({
+            ...toolTurn(unwrapped.name, unwrapped.input),
+            ...(ts ? { timestamp: ts } : {}),
+          });
+        }
       }
     } catch {
       // Transcript records may include agent/tool metadata; ignore unknown or malformed lines.
