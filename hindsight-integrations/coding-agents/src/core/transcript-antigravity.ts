@@ -66,9 +66,19 @@ function unwrapAntigravityToolCall(
     const val = parseAntigravityArgValue(v);
     decoded[k] = val;
     const low = k.toLowerCase();
-    if (low !== k && !(low in decoded)) decoded[low] = val;
+    if (low !== k && !Object.hasOwn(decoded, low)) decoded[low] = val;
   }
   return { name, input: decoded };
+}
+
+function readTimestamp(event: { timestamp?: unknown; created_at?: unknown }): string | undefined {
+  for (const candidate of [event.timestamp, event.created_at]) {
+    if (typeof candidate === "string") {
+      const trimmed = candidate.trim();
+      if (trimmed) return trimmed;
+    }
+  }
+  return undefined;
 }
 
 /** Read Antigravity's transcript JSONL defensively. The documented hook contract guarantees only
@@ -84,8 +94,8 @@ export function readAntigravityTranscript(path: string | undefined): TransportTu
         content?: string;
         text?: string;
         message?: { role?: string; content?: string; text?: string };
-        timestamp?: string;
-        created_at?: string;
+        timestamp?: unknown;
+        created_at?: unknown;
         tool_calls?: unknown[];
       };
       const role = event.role ?? event.message?.role ?? event.type;
@@ -95,7 +105,7 @@ export function readAntigravityTranscript(path: string | undefined): TransportTu
           : role === "assistant" || role === "model" || role === "PLANNER_RESPONSE"
             ? "assistant"
             : undefined;
-      const ts = event.timestamp ?? event.created_at;
+      const ts = readTimestamp(event);
       const content = event.content ?? event.text ?? event.message?.content ?? event.message?.text;
       const text = typeof content === "string" ? stripInjectedMemory(content) : "";
       const clean = (normalizedRole === "user" ? unwrapUserRequest(text) : text).trim();

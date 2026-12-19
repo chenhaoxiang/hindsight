@@ -109,10 +109,43 @@ describe("readAntigravityTranscript", () => {
               name: "call_mcp_tool",
               args: {
                 toolName: "hindsight_recall",
-                arguments: "{not-valid-json",
+                arguments: "{not-valid-json}",
               },
             },
+            {
+              name: "call_mcp_tool",
+              args: {
+                ToolName: '"hindsight_reflect"',
+                Arguments: '["array-not-object"]',
+              },
+            },
+            {
+              name: "call_mcp_tool",
+              args: {
+                ToolName: 123,
+              },
+            },
+            {
+              name: "run_command",
+              args: ["not-an-object"],
+            },
+            {
+              name: "list_files",
+              args: null,
+            },
           ],
+        }),
+        JSON.stringify({
+          type: "USER_INPUT",
+          content: "<USER_REQUEST>\nVerify timestamp fallback.\n</USER_REQUEST>",
+          timestamp: "   ",
+          created_at: "2026-12-16T01:00:05Z",
+        }),
+        JSON.stringify({
+          type: "PLANNER_RESPONSE",
+          content: "Ignored numeric timestamp.",
+          timestamp: 1765846800,
+          created_at: { seconds: 1765846800 },
         }),
       ].join("\n")
     );
@@ -140,12 +173,46 @@ describe("readAntigravityTranscript", () => {
         content: "hindsight_recall",
         timestamp: "2026-12-16T01:00:02Z",
       },
+      {
+        role: "action",
+        content: "hindsight_reflect",
+        timestamp: "2026-12-16T01:00:02Z",
+      },
+      {
+        role: "action",
+        content: "call_mcp_tool",
+        timestamp: "2026-12-16T01:00:02Z",
+      },
+      {
+        role: "action",
+        content: "run_command",
+        timestamp: "2026-12-16T01:00:02Z",
+      },
+      {
+        role: "action",
+        content: "list_files",
+        timestamp: "2026-12-16T01:00:02Z",
+      },
+      {
+        role: "user",
+        content: "Verify timestamp fallback.",
+        timestamp: "2026-12-16T01:00:05Z",
+      },
+      {
+        role: "assistant",
+        content: "Ignored numeric timestamp.",
+      },
     ]);
     expect(summarizeTurns(turns)).toEqual([
       {
         turn: 1,
-        calls: ["hindsight_search_knowledge_pages", "hindsight_recall"],
+        calls: ["hindsight_search_knowledge_pages", "hindsight_recall", "hindsight_reflect"],
         credited: true,
+      },
+      {
+        turn: 2,
+        calls: [],
+        credited: false,
       },
     ]);
   });
