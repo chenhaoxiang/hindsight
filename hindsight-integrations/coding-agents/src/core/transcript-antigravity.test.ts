@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readAntigravityPromptTurn, readAntigravityTranscript } from "./transcript-antigravity";
+import { summarizeTurns } from "./usage";
 
 let root: string;
 let file: string;
@@ -66,6 +67,154 @@ describe("readAntigravityTranscript", () => {
     );
     expect(readAntigravityTranscript(file)).toEqual([{ role: "user", content: "What changed?" }]);
     expect(readAntigravityTranscript(join(root, "missing.jsonl"))).toEqual([]);
+  });
+
+  it("extracts PLANNER_RESPONSE tool_calls, unwraps call_mcp_tool, and preserves created_at", () => {
+    writeFileSync(
+      file,
+      [
+        JSON.stringify({
+          type: "USER_INPUT",
+          content: "<USER_REQUEST>\nCheck retry policy.\n</USER_REQUEST>",
+          created_at: "2026-12-16T01:00:00Z",
+        }),
+        JSON.stringify({
+          type: "PLANNER_RESPONSE",
+          created_at: "2026-12-16T01:00:01Z",
+          tool_calls: [
+            {
+              name: "call_mcp_tool",
+              args: {
+                ServerName: '"hindsight"',
+                ToolName: '"hindsight_search_knowledge_pages"',
+                Arguments: '{"query":"retry policy"}',
+              },
+            },
+            {
+              name: "read_file",
+              args: {
+                Path: '"/repo/src/retry.ts"',
+              },
+            },
+            { name: "" },
+            null,
+          ],
+        }),
+        JSON.stringify({
+          type: "PLANNER_RESPONSE",
+          content: "From Hindsight memory (Conventions): retry only on 5xx.",
+          created_at: "2026-12-16T01:00:02Z",
+          tool_calls: [
+            {
+              name: "call_mcp_tool",
+              args: {
+                toolName: "hindsight_recall",
+                arguments: "{not-valid-json}",
+              },
+            },
+            {
+              name: "call_mcp_tool",
+              args: {
+                ToolName: '"hindsight_reflect"',
+                Arguments: '["array-not-object"]',
+              },
+            },
+            {
+              name: "call_mcp_tool",
+              args: {
+                ToolName: 123,
+              },
+            },
+            {
+              name: "run_command",
+              args: ["not-an-object"],
+            },
+            {
+              name: "list_files",
+              args: null,
+            },
+          ],
+        }),
+        JSON.stringify({
+          type: "USER_INPUT",
+          content: "<USER_REQUEST>\nVerify timestamp fallback.\n</USER_REQUEST>",
+          timestamp: "   ",
+          created_at: "2026-12-16T01:00:05Z",
+        }),
+        JSON.stringify({
+          type: "PLANNER_RESPONSE",
+          content: "Ignored numeric timestamp.",
+          timestamp: 1765846800,
+          created_at: { seconds: 1765846800 },
+        }),
+      ].join("\n")
+    );
+
+    const turns = readAntigravityTranscript(file);
+    expect(turns).toEqual([
+      { role: "user", content: "Check retry policy.", timestamp: "2026-12-16T01:00:00Z" },
+      {
+        role: "action",
+        content: "hindsight_search_knowledge_pages retry policy",
+        timestamp: "2026-12-16T01:00:01Z",
+      },
+      {
+        role: "action",
+        content: "read_file /repo/src/retry.ts",
+        timestamp: "2026-12-16T01:00:01Z",
+      },
+      {
+        role: "assistant",
+        content: "From Hindsight memory (Conventions): retry only on 5xx.",
+        timestamp: "2026-12-16T01:00:02Z",
+      },
+      {
+        role: "action",
+        content: "hindsight_recall",
+        timestamp: "2026-12-16T01:00:02Z",
+      },
+      {
+        role: "action",
+        content: "hindsight_reflect",
+        timestamp: "2026-12-16T01:00:02Z",
+      },
+      {
+        role: "action",
+        content: "call_mcp_tool",
+        timestamp: "2026-12-16T01:00:02Z",
+      },
+      {
+        role: "action",
+        content: "run_command",
+        timestamp: "2026-12-16T01:00:02Z",
+      },
+      {
+        role: "action",
+        content: "list_files",
+        timestamp: "2026-12-16T01:00:02Z",
+      },
+      {
+        role: "user",
+        content: "Verify timestamp fallback.",
+        timestamp: "2026-12-16T01:00:05Z",
+      },
+      {
+        role: "assistant",
+        content: "Ignored numeric timestamp.",
+      },
+    ]);
+    expect(summarizeTurns(turns)).toEqual([
+      {
+        turn: 1,
+        calls: ["hindsight_search_knowledge_pages", "hindsight_recall", "hindsight_reflect"],
+        credited: true,
+      },
+      {
+        turn: 2,
+        calls: [],
+        credited: false,
+      },
+    ]);
   });
 });
 
