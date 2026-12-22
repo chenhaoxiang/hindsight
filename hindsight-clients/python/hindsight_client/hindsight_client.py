@@ -3430,6 +3430,7 @@ class Hindsight:
         session_thoughts: bool | None = None,
         session_drop_saved_turns: bool | None = None,
         session_index_tool_output: bool | None = None,
+        session_retention_days: int | None = None,
     ) -> dict[str, Any]:
         """
         Update configuration overrides for a bank (sync wrapper — prefer :meth:`aupdate_bank_config` in async code).
@@ -3511,6 +3512,7 @@ class Hindsight:
                 session_thoughts=session_thoughts,
                 session_drop_saved_turns=session_drop_saved_turns,
                 session_index_tool_output=session_index_tool_output,
+                session_retention_days=session_retention_days,
             )
         )
 
@@ -3604,6 +3606,7 @@ class Hindsight:
         session_thoughts: bool | None = None,
         session_drop_saved_turns: bool | None = None,
         session_index_tool_output: bool | None = None,
+        session_retention_days: int | None = None,
     ) -> dict[str, Any]:
         """
         Update configuration overrides for a bank (async — preferred over :meth:`update_bank_config`).
@@ -3714,6 +3717,7 @@ class Hindsight:
             session_thoughts: New sessions are followed live and get thoughts back.
             session_drop_saved_turns: New sessions delete their turns once saved into the document.
             session_index_tool_output: New sessions make tool outputs searchable.
+            session_retention_days: Days the bank's session turns and moments are kept (0 = forever).
 
         Returns:
             dict with ``bank_id``, ``config`` (fully resolved), and ``overrides`` (bank-level only)
@@ -3797,6 +3801,7 @@ class Hindsight:
                 "session_thoughts": session_thoughts,
                 "session_drop_saved_turns": session_drop_saved_turns,
                 "session_index_tool_output": session_index_tool_output,
+                "session_retention_days": session_retention_days,
             }.items()
             if v is not None
         }
