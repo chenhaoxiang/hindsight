@@ -77,6 +77,46 @@ async def test_retention_sweep_cadence_is_configurable(monkeypatch):
     loop._run_retention.assert_awaited_once()
 
 
+@pytest.mark.asyncio
+async def test_retention_sweep_reads_server_session_retention_days_through_static_config_proxy(monkeypatch):
+    """Production _tick() passes StaticConfigProxy from get_config(); reading the server default for
+    bank-configurable session_retention_days must not raise ConfigFieldAccessError and abort the tick."""
+    from dataclasses import replace
+    from unittest.mock import AsyncMock
+
+    import hindsight_api.engine.maintenance as maintenance_mod
+    from hindsight_api.config import HindsightConfig, StaticConfigProxy
+
+    raw = replace(
+        HindsightConfig.from_env(),
+        retention_sweep_interval_seconds=3600,
+        audit_log_retention_days=0,
+        llm_trace_enabled=False,
+        enable_sessions=True,
+        session_retention_days=7,
+        consolidation_reconcile_interval_seconds=0,
+        mental_model_refresh_tick_seconds=60,
+        operation_cleanup_interval_seconds=0,
+        attachment_sweep_interval_seconds=0,
+    )
+    proxy = StaticConfigProxy(raw)
+    monkeypatch.setattr(maintenance_mod, "get_config", lambda: proxy)
+
+    loop = MaintenanceLoop(engine=None)
+    loop._purge_expired_sessions = AsyncMock(return_value=0)
+    loop._expire_store_turns = AsyncMock()
+    loop._run_scheduled_mm_refresh = AsyncMock()
+
+    await loop._tick()
+
+    assert loop._purge_expired_sessions.await_args_list == [
+        (("session_moments", "at", 7), {}),
+        (("session_turns", "created_at", 7), {}),
+    ]
+    loop._expire_store_turns.assert_awaited_once_with(7)
+    loop._run_scheduled_mm_refresh.assert_awaited_once()
+
+
 class TestStartJitter:
     """The first tick is offset by a random delay per process.
 

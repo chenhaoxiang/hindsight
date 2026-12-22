@@ -70,7 +70,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
-from ..config import ConfigLike, get_config, normalize_config_dict
+from ..config import ConfigLike, StaticConfigProxy, get_config, normalize_config_dict
 from ..models import RequestContext
 from ..schema_context import _current_schema
 from .db_utils import acquire_with_retry
@@ -341,9 +341,15 @@ class MaintenanceLoop:
             await self._purge_expired("llm_requests", "started_at", cfg.llm_trace_retention_days)
         # Only while sessions are on: with them off the tables are empty, and the sweep stays as it was.
         if cfg.enable_sessions:
-            await self._purge_expired_sessions("session_moments", "at", cfg.session_retention_days)
-            await self._purge_expired_sessions("session_turns", "created_at", cfg.session_retention_days)
-            await self._expire_store_turns(cfg.session_retention_days)
+            # session_retention_days is bank-configurable, so StaticConfigProxy (from get_config())
+            # rejects direct reads; unwrap the server default here and let _purge_expired_sessions /
+            # _expire_store_turns layer each bank's own override on top.
+            default_session_days = (
+                cfg._config.session_retention_days if isinstance(cfg, StaticConfigProxy) else cfg.session_retention_days
+            )
+            await self._purge_expired_sessions("session_moments", "at", default_session_days)
+            await self._purge_expired_sessions("session_turns", "created_at", default_session_days)
+            await self._expire_store_turns(default_session_days)
 
     async def _purge_expired(self, table: str, ts_col: str, days: int) -> int:
         """Delete rows older than ``days`` from ``table`` across every tenant schema.

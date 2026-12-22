@@ -178,7 +178,15 @@ are separately identifiable. A rejected or interrupted validation is retained as
 
 Current stable update candidate (source/PR acceptance only, not installation):
 
-- API `1.4.0-fork.1` / Python `1.4.0+fork.1`: exact upstream `v1.4.0`,
+- API `1.4.0-fork.2` / Python `1.4.0+fork.2`: exact upstream `v1.4.0`,
+  `cdeaebc53b7fbdc609f885ae00a013625675b684`, plus
+  [the revised overlay](patches/api-1.4.0-fork.2.patch). Extends `1.4.0-fork.1`
+  by unwrapping `StaticConfigProxy` when `MaintenanceLoop._run_retention` reads
+  the server default for bank-configurable `session_retention_days`, preventing
+  `ConfigFieldAccessError` from aborting scheduled maintenance ticks (including
+  scheduled mental-model refreshes and session retention). No schema,
+  configuration, or layout change.
+- Previous API candidate, preserved for reproduction: API `1.4.0-fork.1` / Python `1.4.0+fork.1`: exact upstream `v1.4.0`,
   `cdeaebc53b7fbdc609f885ae00a013625675b684`, plus
   [the component overlay](patches/api-1.4.0-fork.1.patch). The wrapper remains
   at upstream `1.4.0` and accepts the fork's local version. The overlay carries
