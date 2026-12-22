@@ -239,6 +239,7 @@ async def test_scan_append_yields_cleanly_even_when_stable_chunks_enabled(
                 schema=None,
                 log_buffer=[],
                 outbox_callback=None,
+                single_input=True,
                 append_split=orchestrator._AppendSplit(stored_body=stored_body, tail=tail),
             )
     finally:

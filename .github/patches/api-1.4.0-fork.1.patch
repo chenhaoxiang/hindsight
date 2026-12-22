@@ -5817,10 +5817,10 @@ index 000000000..3536d1ba2
 +        assert await memory.get_memory_unit(bank, str(proof), request_context) is None
 diff --git a/hindsight-api-slim/tests/test_stable_chunk_plan.py b/hindsight-api-slim/tests/test_stable_chunk_plan.py
 new file mode 100644
-index 000000000..db55b852a
+index 000000000..819abbf42
 --- /dev/null
 +++ b/hindsight-api-slim/tests/test_stable_chunk_plan.py
-@@ -0,0 +1,249 @@
+@@ -0,0 +1,250 @@
 +"""Exact source anchors avoid the greedy suffix cascade without conflating copies."""
 +
 +import hashlib
@@ -6062,6 +6062,7 @@ index 000000000..db55b852a
 +                schema=None,
 +                log_buffer=[],
 +                outbox_callback=None,
++                single_input=True,
 +                append_split=orchestrator._AppendSplit(stored_body=stored_body, tail=tail),
 +            )
 +    finally:
