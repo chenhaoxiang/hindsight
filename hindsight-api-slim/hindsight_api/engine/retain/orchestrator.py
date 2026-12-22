@@ -4413,6 +4413,7 @@ async def _try_delta_retain(
         and single_input
         and full_document_body is None  # Never complete a whole plan inside a greedy slice.
         and not (isinstance(_first_delta_content, str) and reads_whole_document(config, _first_delta_content))
+        and not _delta_uses_scan_append(config, append_split)
         and not _store_owned_delta
         and _delta_store.supports_stable_chunk_reuse(pool)
     )
@@ -4535,8 +4536,9 @@ async def _try_delta_retain(
         await _frozen_append_chunks(
             _delta_store, pool, bank_id, effective_doc_id, existing_chunks, append_split, config
         )
-        if append_split is not None
-        and (not config.retain_stable_chunks or reads_whole_document(config, append_split.stored_body))
+        if stable_plan is None
+        and append_split is not None
+        and (not config.retain_stable_chunks or _delta_uses_scan_append(config, append_split))
         else None
     )
     if stable_plan is not None:
@@ -4663,11 +4665,7 @@ async def _try_delta_retain(
 
     # Build content items for only the changed/new chunks
     # On a scan bank an append shows extraction the earlier turns its new ones continue, picked from the stored body.
-    earlier_text = (
-        append_split.stored_body
-        if append_split is not None and reads_whole_document(config, append_split.stored_body)
-        else ""
-    )
+    earlier_text = append_split.stored_body if _delta_uses_scan_append(config, append_split) else ""
     delta_contents, delta_chunk_map = _build_delta_contents(
         contents, new_chunks_with_contents, chunks_to_process, recut_dates, earlier_text
     )
@@ -5444,6 +5442,11 @@ def _chunk_ends_body(body: str, chunk: str, previous: str | None = None) -> bool
     chunk_tail = _alnum(chunk[-4000:])[-200:]
     unescaped_body = join_document_parts([body])
     return bool(chunk_tail) and any(_alnum(b[-4000:]).endswith(chunk_tail) for b in (body, unescaped_body))
+
+
+def _delta_uses_scan_append(config: "HindsightConfig", append_split: "_AppendSplit | None") -> bool:
+    """True when an append targets a scan-chunked conversation whose stored body is kept whole."""
+    return append_split is not None and reads_whole_document(config, append_split.stored_body)
 
 
 @dataclass

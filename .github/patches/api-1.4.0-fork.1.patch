@@ -1987,7 +1987,7 @@ index a6b4f9bfe..4f79ef06b 100644
  
              batch_requests.append(BatchRequest(custom_id=custom_id, body=request_body))
 diff --git a/hindsight-api-slim/hindsight_api/engine/retain/orchestrator.py b/hindsight-api-slim/hindsight_api/engine/retain/orchestrator.py
-index d80a58874..bc8c9bd38 100644
+index d80a58874..8ec1bde2c 100644
 --- a/hindsight-api-slim/hindsight_api/engine/retain/orchestrator.py
 +++ b/hindsight-api-slim/hindsight_api/engine/retain/orchestrator.py
 @@ -13,7 +13,7 @@ import time
@@ -2228,7 +2228,7 @@ index d80a58874..bc8c9bd38 100644
      document_body_hash: str | None = None,
      append_base_hash: str | None = None,
      append_split: "_AppendSplit | None" = None,
-@@ -4311,6 +4406,16 @@ async def _try_delta_retain(
+@@ -4311,6 +4406,17 @@ async def _try_delta_retain(
  
      _delta_store = _get_memories_delta()
      _store_owned_delta = _delta_store.store_owned_for(bank_id)
@@ -2239,13 +2239,14 @@ index d80a58874..bc8c9bd38 100644
 +        and single_input
 +        and full_document_body is None  # Never complete a whole plan inside a greedy slice.
 +        and not (isinstance(_first_delta_content, str) and reads_whole_document(config, _first_delta_content))
++        and not _delta_uses_scan_append(config, append_split)
 +        and not _store_owned_delta
 +        and _delta_store.supports_stable_chunk_reuse(pool)
 +    )
  
      # Need a single document_id
      effective_doc_id = document_id
-@@ -4331,7 +4436,7 @@ async def _try_delta_retain(
+@@ -4331,7 +4437,7 @@ async def _try_delta_retain(
      # document's record in one read; that answers here when no text is wanted (the prefetch
      # deliberately carries no bodies, so an append still reads its own). Absent from the prefetch
      # means the document does not exist — an answer, not a miss to retry.
@@ -2254,7 +2255,7 @@ index d80a58874..bc8c9bd38 100644
          # May be the in-flight read rather than its result -- see where it is started. Resolved
          # here, which is the first point that actually needs it.
          if isinstance(document_prefetch, asyncio.Task):
-@@ -4348,7 +4453,7 @@ async def _try_delta_retain(
+@@ -4348,7 +4454,7 @@ async def _try_delta_retain(
              fq_table=fq_table,
              bank_id=bank_id,
              document_id=effective_doc_id,
@@ -2263,7 +2264,7 @@ index d80a58874..bc8c9bd38 100644
          )
      doc_hash_at_load = state.content_hash
      # The document's tags before this retain rewrites them: a survivor's tag the document did not
-@@ -4388,6 +4493,40 @@ async def _try_delta_retain(
+@@ -4388,6 +4494,40 @@ async def _try_delta_retain(
      # like with like. It is None for an append, whose complete body is the already-prepended
      # `contents` — see the gate in `retain_batch`.
      step_start = time.perf_counter()
@@ -2304,11 +2305,14 @@ index d80a58874..bc8c9bd38 100644
      #
      # An append whose stored chunks can be read keeps them as they are and re-cuts only the last
      # one together with the new text (#7212). Re-cutting the whole body instead let any change to
-@@ -4397,9 +4536,12 @@ async def _try_delta_retain(
+@@ -4396,10 +4536,14 @@ async def _try_delta_retain(
+         await _frozen_append_chunks(
              _delta_store, pool, bank_id, effective_doc_id, existing_chunks, append_split, config
          )
-         if append_split is not None
-+        and (not config.retain_stable_chunks or reads_whole_document(config, append_split.stored_body))
+-        if append_split is not None
++        if stable_plan is None
++        and append_split is not None
++        and (not config.retain_stable_chunks or _delta_uses_scan_append(config, append_split))
          else None
      )
 -    if frozen is not None:
@@ -2318,7 +2322,7 @@ index d80a58874..bc8c9bd38 100644
          new_chunks_with_contents = frozen.texts
      else:
          _diff_contents = [RetainContent(content=delta_full_body)] if delta_full_body is not None else contents
-@@ -4431,12 +4573,20 @@ async def _try_delta_retain(
+@@ -4431,12 +4575,20 @@ async def _try_delta_retain(
      changed_indices = diff.changed
      new_indices = diff.new
      removed_indices = diff.removed
@@ -2345,7 +2349,7 @@ index d80a58874..bc8c9bd38 100644
  
      # A frozen append with no unchanged chunk is a one-chunk document: its plan is still exactly
      # "re-cut the last chunk with the new text", so it stays on delta and keeps that chunk's date.
-@@ -4484,6 +4634,8 @@ async def _try_delta_retain(
+@@ -4484,6 +4636,8 @@ async def _try_delta_retain(
      # probe matches this same hash and skips the committed chunks, resuming the interrupted retain
      # slice by slice on the very path that wrote the partial copy.
      if chunks_to_process and document_body_hash is not None and doc_hash_at_load == document_body_hash:
@@ -2354,7 +2358,20 @@ index d80a58874..bc8c9bd38 100644
          log_buffer.append(
              f"[delta] Document {effective_doc_id} is a partially written copy of this body — "
              f"resuming slice by slice instead of extracting {len(chunks_to_process)} chunks at once"
-@@ -4625,8 +4777,12 @@ async def _try_delta_retain(
+@@ -4511,11 +4665,7 @@ async def _try_delta_retain(
+ 
+     # Build content items for only the changed/new chunks
+     # On a scan bank an append shows extraction the earlier turns its new ones continue, picked from the stored body.
+-    earlier_text = (
+-        append_split.stored_body
+-        if append_split is not None and reads_whole_document(config, append_split.stored_body)
+-        else ""
+-    )
++    earlier_text = append_split.stored_body if _delta_uses_scan_append(config, append_split) else ""
+     delta_contents, delta_chunk_map = _build_delta_contents(
+         contents, new_chunks_with_contents, chunks_to_process, recut_dates, earlier_text
+     )
+@@ -4625,8 +4775,12 @@ async def _try_delta_retain(
      # compare-and-set that ADVANCES the document, so it has no way to commit facts while leaving the
      # document at its base -- and since it never leaves a document half-written, a retry never
      # inherits a predecessor's unwritten chunks either.
@@ -2368,7 +2385,7 @@ index d80a58874..bc8c9bd38 100644
      )
      all_unit_ids: list[list[str]] = []
      usage = TokenUsage()
-@@ -4644,7 +4800,10 @@ async def _try_delta_retain(
+@@ -4644,7 +4798,10 @@ async def _try_delta_retain(
          # to it (a document accrues one trace per full/delta retain).
          from ..llm_trace import reset_call_metadata, set_call_metadata
  
@@ -2380,7 +2397,7 @@ index d80a58874..bc8c9bd38 100644
          try:
              embedded = await _extract_and_embed(
                  delta_contents,
-@@ -4664,9 +4823,6 @@ async def _try_delta_retain(
+@@ -4664,9 +4821,6 @@ async def _try_delta_retain(
              )
          finally:
              reset_call_metadata(meta_token)
@@ -2390,7 +2407,7 @@ index d80a58874..bc8c9bd38 100644
          usage = usage + embedded.usage
  
          # Database transaction
-@@ -4683,9 +4839,12 @@ async def _try_delta_retain(
+@@ -4683,9 +4837,12 @@ async def _try_delta_retain(
              """
              nonlocal result_unit_ids
              del log_buffer[log_buffer_pre_db:]
@@ -2406,7 +2423,7 @@ index d80a58874..bc8c9bd38 100644
              entity_resolver.discard_pending_stats()
  
              # A store-owned bank's delta is ONE `retain`, scoped to the chunks that moved. It takes
-@@ -4748,51 +4907,67 @@ async def _try_delta_retain(
+@@ -4748,51 +4905,67 @@ async def _try_delta_retain(
                          # an append) verifies the base this content was built on.
                          return False
  
@@ -2516,7 +2533,7 @@ index d80a58874..bc8c9bd38 100644
                      kept_indices = {delta_chunk_map.get(i, i) for i in already_stored}
  
                      # Update document metadata (no delete). Only the final batch moves the document to
-@@ -4838,12 +5013,16 @@ async def _try_delta_retain(
+@@ -4838,12 +5011,16 @@ async def _try_delta_retain(
  
                      # Delete changed and removed chunks (cascades to memory_units and links)
                      step_start = time.perf_counter()
@@ -2539,7 +2556,7 @@ index d80a58874..bc8c9bd38 100644
                      invalidated_obs = await chunk_storage.delete_chunks_by_ids(
                          conn, chunks_to_delete, bank_id, ops=pool.ops
                      )
-@@ -4854,6 +5033,25 @@ async def _try_delta_retain(
+@@ -4854,6 +5031,25 @@ async def _try_delta_retain(
                          f"in {time.perf_counter() - step_start:.3f}s"
                      )
  
@@ -2565,7 +2582,7 @@ index d80a58874..bc8c9bd38 100644
                      if is_final:
                          # Changed/removed units were deleted above. Sync unchanged
                          # survivors; new/changed units inserted below already carry
-@@ -4976,6 +5174,9 @@ async def _try_delta_retain(
+@@ -4976,6 +5172,9 @@ async def _try_delta_retain(
          processed_tokens += _count_delta_content_tokens(delta_contents)
          all_unit_ids.extend(result_unit_ids)
      await _record_retain_document_outcome(pool, bank_id, effective_doc_id, sum(len(ids) for ids in all_unit_ids))
@@ -2575,6 +2592,18 @@ index d80a58874..bc8c9bd38 100644
      return RetainBatchResult(all_unit_ids, usage, processed_tokens)
  
  
+@@ -5245,6 +5444,11 @@ def _chunk_ends_body(body: str, chunk: str, previous: str | None = None) -> bool
+     return bool(chunk_tail) and any(_alnum(b[-4000:]).endswith(chunk_tail) for b in (body, unescaped_body))
+ 
+ 
++def _delta_uses_scan_append(config: "HindsightConfig", append_split: "_AppendSplit | None") -> bool:
++    """True when an append targets a scan-chunked conversation whose stored body is kept whole."""
++    return append_split is not None and reads_whole_document(config, append_split.stored_body)
++
++
+ @dataclass
+ class _FrozenAppend:
+     """An append's chunks with the stored ones kept as they are (#7212)."""
 diff --git a/hindsight-api-slim/hindsight_api/engine/retain/stable_chunks.py b/hindsight-api-slim/hindsight_api/engine/retain/stable_chunks.py
 new file mode 100644
 index 000000000..901fe5b2f
@@ -5788,10 +5817,10 @@ index 000000000..3536d1ba2
 +        assert await memory.get_memory_unit(bank, str(proof), request_context) is None
 diff --git a/hindsight-api-slim/tests/test_stable_chunk_plan.py b/hindsight-api-slim/tests/test_stable_chunk_plan.py
 new file mode 100644
-index 000000000..b4ac3c5b1
+index 000000000..db55b852a
 --- /dev/null
 +++ b/hindsight-api-slim/tests/test_stable_chunk_plan.py
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,249 @@
 +"""Exact source anchors avoid the greedy suffix cascade without conflating copies."""
 +
 +import hashlib
@@ -5924,6 +5953,123 @@ index 000000000..b4ac3c5b1
 +    store = PostgresMemories.__new__(PostgresMemories)
 +    assert store.supports_stable_chunk_reuse(SimpleNamespace(backend_type="postgresql")) is True
 +    assert store.supports_stable_chunk_reuse(SimpleNamespace(backend_type="oracle")) is False
++
++
++@pytest.mark.asyncio
++@pytest.mark.parametrize(
++    "tail",
++    [
++        json.dumps({"role": "user", "content": "Follow-up turn referencing earlier topic."}),
++        json.dumps({"role": "system", "event": "metadata_without_content_key"}),
++    ],
++)
++async def test_scan_append_yields_cleanly_even_when_stable_chunks_enabled(
++    monkeypatch: pytest.MonkeyPatch, tail: str
++) -> None:
++    """Scan-chunked conversation appends never run stable_plan and frozen together, even on mixed JSONL tails."""
++    from hindsight_api.engine.memories import set_memories
++    from hindsight_api.engine.memories.base import DocumentChunkState, ExistingChunk
++    from hindsight_api.engine.retain import chunk_storage, orchestrator
++    from hindsight_api.engine.retain.types import RetainContent
++
++    stored_body = "\n".join(
++        json.dumps({"role": "user" if i % 2 == 0 else "assistant", "content": f"Turn {i}: " + "detail " * 80})
++        for i in range(8)
++    )
++    assert len(stored_body) > orchestrator.APPEND_CHUNK_CHARS
++    stored_hash = chunk_storage.compute_chunk_hash(stored_body)
++    existing = [ExistingChunk(chunk_id="bank_doc_0", chunk_index=0, content_hash=stored_hash)]
++
++    calls: dict[str, int] = {"load_stable_chunks": 0, "frozen_append": 0}
++    captured_earlier: list[str] = []
++
++    class _FakeStore:
++        def store_owned_for(self, _bank_id: str) -> bool:
++            return False
++
++        def supports_stable_chunk_reuse(self, _pool: object) -> bool:
++            return True
++
++        async def load_document_chunks(self, **_kwargs: object) -> DocumentChunkState:
++            return DocumentChunkState(
++                content_hash=hashlib.sha256(stored_body.encode()).hexdigest(),
++                tags=[],
++                original_text=stored_body,
++                chunks=existing,
++            )
++
++        async def load_stable_chunks(self, **_kwargs: object) -> list[ChunkSnapshot]:
++            calls["load_stable_chunks"] += 1
++            raise AssertionError("stable chunk planning must not run on a scan-conversation append")
++
++        async def list_document_chunks(self, **_kwargs: object) -> dict[str, object]:
++            return {"items": [{"chunk_index": 0, "chunk_text": stored_body}]}
++
++    real_frozen = orchestrator._frozen_append_chunks
++
++    async def _spy_frozen(*args: object, **kwargs: object) -> object:
++        calls["frozen_append"] += 1
++        return await real_frozen(*args, **kwargs)  # type: ignore[arg-type]
++
++    class _StopAfterPlan(Exception):
++        pass
++
++    def _spy_build_delta(
++        contents: list[RetainContent],
++        new_chunks_with_contents: dict[int, str],
++        chunks_to_process: list[int],
++        event_dates: object = None,
++        earlier_text: str = "",
++    ) -> tuple[list[RetainContent], dict[int, int]]:
++        assert list(new_chunks_with_contents.keys()) == [0, 1]
++        assert new_chunks_with_contents[0] == stored_body
++        assert new_chunks_with_contents[1] == tail
++        assert chunks_to_process == [1]
++        captured_earlier.append(earlier_text)
++        raise _StopAfterPlan()
++
++    monkeypatch.setattr(orchestrator, "_frozen_append_chunks", _spy_frozen)
++    monkeypatch.setattr(orchestrator, "_build_delta_contents", _spy_build_delta)
++
++    combined = f"{stored_body}\n{tail}"
++    config = SimpleNamespace(
++        retain_stable_chunks=True,
++        retain_chunking="scan",
++        retain_extraction_mode="concise",
++        retain_batch_enabled=False,
++        store_document_text=True,
++        retain_chunk_size=3000,
++        retain_structured_chunk_size=3000,
++    )
++    set_memories(_FakeStore())  # type: ignore[arg-type]
++    try:
++        with pytest.raises(_StopAfterPlan):
++            await orchestrator._try_delta_retain(
++                pool=object(),
++                embeddings_model=object(),
++                llm_config=object(),
++                entity_resolver=None,
++                format_date_fn=lambda d: "",
++                bank_id="bank",
++                contents=[RetainContent(content=combined)],
++                contents_dicts=[{"content": combined, "document_id": "doc"}],
++                config=config,  # type: ignore[arg-type]
++                document_id="doc",
++                document_tags=[],
++                fact_type_override=None,
++                start_time=0.0,
++                operation_id=None,
++                schema=None,
++                log_buffer=[],
++                outbox_callback=None,
++                append_split=orchestrator._AppendSplit(stored_body=stored_body, tail=tail),
++            )
++    finally:
++        set_memories(None)
++
++    assert calls["load_stable_chunks"] == 0
++    assert calls["frozen_append"] == 1
++    assert captured_earlier == [stored_body]
 diff --git a/hindsight-api-slim/tests/test_stable_chunk_quality_llm.py b/hindsight-api-slim/tests/test_stable_chunk_quality_llm.py
 new file mode 100644
 index 000000000..503026208
