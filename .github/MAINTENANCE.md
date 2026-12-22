@@ -178,7 +178,18 @@ are separately identifiable. A rejected or interrupted validation is retained as
 
 Current stable update candidate (source/PR acceptance only, not installation):
 
-- API `1.3.3-fork.1` / Python `1.3.3+fork.1`: exact upstream `v1.3.3`,
+- API `1.4.0-fork.1` / Python `1.4.0+fork.1`: exact upstream `v1.4.0`,
+  `cdeaebc53b7fbdc609f885ae00a013625675b684`, plus
+  [the component overlay](patches/api-1.4.0-fork.1.patch). The wrapper remains
+  at upstream `1.4.0` and accepts the fork's local version. The overlay carries
+  forward the retention (stable chunks, concurrent-chunk deadlock retry, append
+  dating, text-only attachment schema), provider retry/attempt observability,
+  reranker input budget, page-refresh capacity/transient pause protection and
+  scoped exact-title search. When `retain_chunking="scan"` applies,
+  `retain_stable_chunks` yields cleanly to upstream `#7771`'s bounded scan
+  append path (`APPEND_CHUNK_CHARS` + `related_context`). All 130 upstream
+  Alembic revisions are preserved byte-for-byte; no fork revision is added.
+- Previous API candidate, preserved for reproduction: API `1.3.3-fork.1` / Python `1.3.3+fork.1`: exact upstream `v1.3.3`,
   `b4d4232574d8c9065118b011e4aab92bb3ea6131`, plus
   [the component overlay](patches/api-1.3.3-fork.1.patch). The wrapper remains
   at upstream `1.3.3` and accepts the fork's local version. The overlay carries
@@ -309,6 +320,11 @@ the fork overlay adds no schema revision:
 4. `d8f3b1a6c2e9`: renames session verdict keys in `sessions` and `session_moments`.
 5. `987888d4c7fa`: adds nullable `view_of TEXT` column to `kb_passages` and
    `kb_staged_passages` (catalog-only on PostgreSQL).
+
+Upstream `v1.4.0` adds no new Alembic revision (130 revision files total, head remains
+`987888d4c7fa`); it updates `987888d4c7fa` idempotently (`CREATE TABLE IF NOT EXISTS`)
+for early schemas missing `kb_staged_passages` / `kb_staged_passage_vectors` (a no-op
+on databases already at `987888d4c7fa`). The fork overlay adds no schema revision.
 
 API startup normally applies upstream migrations:
 installation therefore requires the normal backup/migration/rollback planning rather than

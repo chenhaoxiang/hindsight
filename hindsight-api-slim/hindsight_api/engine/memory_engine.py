@@ -17411,6 +17411,12 @@ class MemoryEngine(MemoryEngineInterface):
         evidence_text_only: bool = False,
         _skip_span: bool = False,
         _operation_label: str = "reflect",
+        # Internal, never from the API: a hard cap on the run's LLM calls (run_reflect_agent's max_llm_calls).
+        _max_llm_calls: int | None = None,
+        # Internal, never from the API: the operation the validator hooks see (ReflectContext.operation).
+        # Apart from _operation_label, which picks the LLM and names its calls: a session's check is
+        # its own operation to a validator but the same reflect to the model.
+        _validator_operation: str = "reflect",
     ) -> ReflectResult:
         """
         Reflect and formulate an answer using an agentic loop with tools.
@@ -17501,6 +17507,7 @@ class MemoryEngine(MemoryEngineInterface):
                 request_context=request_context,
                 budget=budget,
                 context=context,
+                operation=_validator_operation,
             )
             await self._validate_operation(self._operation_validator.validate_reflect(ctx))
 
@@ -17853,6 +17860,7 @@ class MemoryEngine(MemoryEngineInterface):
                             evidence_text_only=evidence_text_only,
                             reflect_id=reflect_id,
                             tz=bank_timezone(resolved_reflect_config),
+                            max_llm_calls=_max_llm_calls,
                         )
             except (asyncio.CancelledError, OperationCancelledError):
                 # Logged here, under this reflect's id, because the HTTP layer's
@@ -17901,7 +17909,13 @@ class MemoryEngine(MemoryEngineInterface):
 
             # Convert agent LLM trace to LLMCallTrace objects
             llm_trace_result = [
-                LLMCallTrace(scope=lc.scope, duration_ms=lc.duration_ms, started_at_ms=lc.started_at_ms)
+                LLMCallTrace(
+                    scope=lc.scope,
+                    duration_ms=lc.duration_ms,
+                    started_at_ms=lc.started_at_ms,
+                    input_tokens=lc.input_tokens,
+                    output_tokens=lc.output_tokens,
+                )
                 for lc in agent_result.llm_trace
             ]
 
@@ -18081,6 +18095,7 @@ class MemoryEngine(MemoryEngineInterface):
                     result=result,
                     success=True,
                     error=None,
+                    operation=_validator_operation,
                 )
                 try:
                     await self._operation_validator.on_reflect_complete(result_ctx)

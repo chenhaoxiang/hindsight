@@ -1116,6 +1116,8 @@ export class HindsightClient {
       sessionDropSavedTurns?: boolean;
       /** New sessions make tool outputs searchable. */
       sessionIndexToolOutput?: boolean;
+      /** Days the bank's session turns and moments are kept (0 = forever). */
+      sessionRetentionDays?: number;
       signal?: AbortSignal;
     }
   ): Promise<BankConfigResponse> {
@@ -1248,6 +1250,8 @@ export class HindsightClient {
       updates.session_drop_saved_turns = options.sessionDropSavedTurns;
     if (options.sessionIndexToolOutput !== undefined)
       updates.session_index_tool_output = options.sessionIndexToolOutput;
+    if (options.sessionRetentionDays !== undefined)
+      updates.session_retention_days = options.sessionRetentionDays;
 
     const response = await sdk.updateBankConfig({
       client: this.client,
