@@ -257,7 +257,33 @@ Current stable update candidate (source/PR acceptance only, not installation):
   current-state retrieval gate). Exact release source is merge commit `0d1d4447f`
   from PR #14; package, lockfile and plugin versions agree. Native tool names remain
   the existing ten, including the three `*_knowledge_page*` names.
-- Coding Agents `0.9.0-fork.1`: upstream tag `integrations/coding-agents/v0.9.0`
+- Coding Agents `0.10.1-fork.1`: upstream tag `integrations/coding-agents/v0.10.1`
+  (`2d0bbd5099bc9e232d76b88bd86351c4b228d0c1`), merged onto
+  `hindsight-integrations/coding-agents` (plus the `amp` and `omo` docs roster entries
+  and icons required by `src/docs-harness-roster.test.ts`); no other component (API,
+  clients, Control Plane) is upgraded by this sync. Taken from upstream: sessions API
+  write-back across every harness (`sessionsApi`, `#7613`/`#7759`) with opt-in live
+  `thoughts` (`#7539`/`#7720`), default `pageSearchMinScores` floor (`{"semantic": 0.55}`,
+  `#7642`/`#7650`), shared-bank `manageBankConfig` protection (`#7659`), `reflectIncludeSources`
+  / `ingestEntities` / `recallTagGroups` / git origin placeholders (`#7728`), native `dsh`
+  JSON Schema projection for non-string parameters (superseding the fork's drop-optional
+  workaround), symlink-safe MCP entrypoint (`#7648`), `apiHeadersCommand` + redirect
+  credential protection (`#7670`/`#7726`), `apiTokenEnv` (`#7679`), `retainActions`
+  (`#7678`), `showHookNotices` (`#7669`), `requireGitRepo` (`#7662`), `amp` and `omo`
+  targets, `await getBranch()` on Pi (`#7647`), forked-session dedupe (`#7651`),
+  duplicate turn-1 guide suppression (`#7655`), deepen lease release before settle (`#7665`),
+  local `query_timestamp` on recall (`#7666`), macOS NFC path normalization (`#7673`),
+  host wrapper stripping (`#7676`), and streaming session sync (`#7711`). Retained from
+  the fork: the ten public tool names (including `*_knowledge_page*`, `hindsight_recall`,
+  and `hindsight_recent_memories`), layered retrieval and bounded page results, the
+  current-state retrieval gate (skipped under both `autoInject: "none"` and `"thoughts"`),
+  source-scoped initiative pages with retained source anchors, the 7s automatic-injection
+  budget, Pi strict argument validation / `isError` / per-call `AbortSignal` cancellation,
+  authoritative active-operation aggregation and loaded-vs-disk identity reporting, the
+  `-fork.N` auto-update guard, Node 26 Undici v2 dispatcher compatibility, and the
+  Antigravity `PLANNER_RESPONSE.tool_calls` / `call_mcp_tool` / timestamp-guard transcript
+  reader from `0.9.1-fork.3`.
+- Previous Coding Agents `0.9.0-fork.1`: upstream tag `integrations/coding-agents/v0.9.0`
   (`bd3ecdde4`), merged path-limited onto `hindsight-integrations/coding-agents` only;
   no other component (API, clients, Control Plane, docs) is upgraded by this sync.
   Taken from upstream: `pageScope`, `toolGuideMoments`, `sessionContext`,
