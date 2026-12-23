@@ -178,7 +178,19 @@ are separately identifiable. A rejected or interrupted validation is retained as
 
 Current stable update candidate (source/PR acceptance only, not installation):
 
-- API `1.4.0-fork.2` / Python `1.4.0+fork.2`: exact upstream `v1.4.0`,
+- API `1.4.1-fork.1` / Python `1.4.1+fork.1`: exact upstream `v1.4.1`,
+  `7dcd90ed76fe565b22fbc47a520b71963196f09f`, plus
+  [the component overlay](patches/api-1.4.1-fork.1.patch). The wrapper remains
+  at upstream `1.4.1` and accepts the fork's local version. Upstream `v1.4.1`
+  natively absorbs `1.4.0-fork.2`'s `StaticConfigProxy` fix in
+  `MaintenanceLoop._run_retention` (`#7800`) and adds fixes for oversized items
+  without `document_id` (`#7803`), entity label keys (`#7802`), empty-hit
+  knowledge reranking (`#7801`), missing-PyAV failure handling (`#7808`),
+  bookkeeping-tag media embedding exclusion (`#7786`), and ingest-extension
+  `has_original` support (`#7784`), so the redundant `1.4.0-fork.2` maintenance
+  patch is retired. All 130 upstream Alembic revisions are preserved
+  byte-for-byte (head remains `987888d4c7fa`); no fork revision is added.
+- Previous API candidate, preserved for reproduction: API `1.4.0-fork.2` / Python `1.4.0+fork.2`: exact upstream `v1.4.0`,
   `cdeaebc53b7fbdc609f885ae00a013625675b684`, plus
   [the revised overlay](patches/api-1.4.0-fork.2.patch). Extends `1.4.0-fork.1`
   by unwrapping `StaticConfigProxy` when `MaintenanceLoop._run_retention` reads
@@ -358,7 +370,9 @@ the fork overlay adds no schema revision:
 Upstream `v1.4.0` adds no new Alembic revision (130 revision files total, head remains
 `987888d4c7fa`); it updates `987888d4c7fa` idempotently (`CREATE TABLE IF NOT EXISTS`)
 for early schemas missing `kb_staged_passages` / `kb_staged_passage_vectors` (a no-op
-on databases already at `987888d4c7fa`). The fork overlay adds no schema revision.
+on databases already at `987888d4c7fa`). Upstream `v1.4.1` also adds no new Alembic
+revision (130 revision files total, byte-identical to `v1.4.0`; head remains
+`987888d4c7fa`). The fork overlay adds no schema revision.
 
 API startup normally applies upstream migrations:
 installation therefore requires the normal backup/migration/rollback planning rather than
